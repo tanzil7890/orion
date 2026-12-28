@@ -21,3 +21,9 @@ for package in ["orion-control", "orion-node"]:
         ["cargo","tree","--locked","-p",package,"-e","normal"],text=True)
     if "orion-runtime-flash" in tree:
         raise SystemExit(f"Flash qualification linked into {package}")
+
+flash = subprocess.run(
+    ["cargo", "check", "--locked", "--release", "-p", "orion-node", "--lib",
+     "--features", "dev-flash"], text=True, capture_output=True)
+if flash.returncode == 0 or "Flash qualification is unavailable in production builds" not in flash.stderr:
+    raise SystemExit("Missing or inconclusive Flash production exclusion check")

@@ -19,32 +19,27 @@ refer to the handbook, independent of GitHub pull request numbers.
 | 11 | Verified for the fixture | Two distinct empty service slots, single-use ownership, protected control socket, durable local journal and restart recovery |
 | 12 | Verified for the fixture | Enforced Linux controls, negative resource-profile test, 20 isolated activations, forced failures and cleanup |
 | 13 | KVM qualification | Pinned host and guest SDK, isolated toolchain, locked graphs, version and device refusal, real guest execution and rollback to the model |
-| 14–15 | Partial | Fixed bounded echo, malformed frames, state retention, a second instance and explicit rewind |
-| 16 | Pending | No benchmark or latency claim |
+| 14 | Verified for the fixed component | Authenticated API, two single-use services, guest exec, stream caps, interrupt, cancellation, trap and runner death |
+| 15 | Verified in memory | Explicit rewind, stateful calls, independent clones, fresh entropy and durable-checkpoint refusal |
+| 16 | Verified in CI | [Reference measurements](../benchmarks/flash-baseline.md), 21,000 cycles, resource checks and tail latency gates |
 
-The [isolation job](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679)
-checks resource controls and denial of host access before dispatch. The
-[Flash job](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631423113)
-executes an embedded guest in a separate transient service on an ephemeral
-GitHub runner. This is independent of the HTTP API and the fixture pool.
-The [repository checks](https://github.com/tanzil7890/orion/actions/runs/52266108969)
-cover development, production exclusion, security and a clean release build.
+The [original isolation suite](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662236542) exercises the fixture controls.
+The [Flash job](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) verifies the real component, control API and
+runner lifecycle on an ephemeral GitHub VM. The [repository checks](https://github.com/tanzil7890/orion/actions/runs/52275386794)
+cover the local model, dependency policy, release exclusion and clean builds.
 
 ## Resume development
 
-1. Run `just bootstrap`, `just check` and `just production-check`. Use
-   `just test-runner` on Linux with named Unix sockets. Tests requiring
-   KVM, cgroup v2 and systemd run in GitHub Actions.
-2. Review the [protocol](../architecture/node-runner.md),
-   [Linux isolation evidence](../security/node-hardening.md) and
-   [Flash instructions](../compatibility/flash-function.md).
-3. Continue package 14. Connect the bounded operation to an approved runner
-   through the runtime trait. Add per-call timeout, cancellation, stream
-   limits, trap recovery and unsupported-capability tests. Then qualify the
-   template semantics and performance in packages 15–16.
+1. Run `just bootstrap`, `just check` and `just production-check`. Run
+   `just test-runner` with named Unix socket support. Run the isolated Linux
+   qualification workflow on the trusted branch for real KVM testing.
+2. Read the [protocol](../architecture/node-runner.md), [Flash guide](../compatibility/flash-function.md),
+   [isolation profile](../security/node-hardening.md) and [ADR 0010](../adr/0010-flash-qualification.md).
+3. Start Milestone 4 at package 17. Define a typed policy with version
+   rejection, bounded compilation and deny-by-default checks. Keep broker
+   access disabled until each broker passes its own authorization tests.
 
-Production admission, durable storage, distribution terms and mandatory
-repository review remain open. No workload routes to Flash through the
-control API. Roll back by stopping the disposable services, preserving any
-ambiguous journal for review and disabling the qualification job. The
-original development API requires no new toolchain, database or migration.
+This qualification admits a single development project and an embedded
+function component. Production traffic, general code, durable storage,
+repository enforcement and distribution approval remain open. To roll
+back, discard the disposable VM and use the original development feature.

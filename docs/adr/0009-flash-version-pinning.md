@@ -1,5 +1,7 @@
 # 0009 · Qualify Orion Flash independently of the control plane
 
+[ADR 0010](0010-flash-qualification.md) extends the initial probe to the qualification API.
+
 Start with a fixed x86-64 guest and a single KVM backend. Use the original
 published host and guest SDK archives matching one release commit.
 [The source record](../../third_party/upstreams.lock) uses a stable public

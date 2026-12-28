@@ -1,5 +1,9 @@
 //! Build only in the pinned external qualification workspace.
 #![forbid(unsafe_code)]
+mod benchmark;
+mod checks;
+mod runtime;
+mod worker;
 use engine::{Sandbox, SandboxBuilder};
 use orion_runtime_flash::{Failure, MAX_ECHO, check_platform, request, verify_response};
 use std::process::ExitCode;
@@ -23,6 +27,15 @@ fn qualify() -> Result<(), Failure> {
     if !engine::is_hypervisor_present() {
         return Err(Failure::Device);
     }
+    if std::env::args().nth(1).as_deref() == Some("runner") {
+        return worker::run().map_err(|e| {
+            eprintln!("Worker stopped {:?} errno {:?}", e.kind(), e.raw_os_error());
+            Failure::Call
+        });
+    }
+    if std::env::args().nth(1).as_deref() == Some("benchmark") {
+        return benchmark::run().map_err(|_| Failure::Call);
+    }
     let bytes = include_bytes!(env!("ORION_GUEST"));
     let mut first = build(SandboxBuilder::from_bytes(bytes.to_vec())).map_err(|_| Failure::Boot)?;
     let template = first.snapshot().map_err(|_| Failure::Snapshot)?;
@@ -42,6 +55,12 @@ fn qualify() -> Result<(), Failure> {
     echo(&mut first, 1, b"reset")?;
     echo(&mut second, 2, b"untouched")?;
     println!("PASS independent counters and explicit rewind");
+    drop(first);
+    drop(second);
+    checks::run().map_err(|code| {
+        eprintln!("Contract failed {code:?}");
+        Failure::Call
+    })?;
     Ok(())
 }
 fn main() -> ExitCode {

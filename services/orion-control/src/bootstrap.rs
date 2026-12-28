@@ -3,6 +3,7 @@ use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use orion_application::Control;
 use orion_domain::RequestId;
+use orion_runtime_api::Backend;
 use orion_runtime_fake::Fake;
 use serde_json::json;
 use std::{
@@ -11,9 +12,11 @@ use std::{
 };
 use tokio::{net::TcpListener, sync::Notify, task::JoinSet};
 
-pub struct App {
+pub struct App<B> {
+    #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+    pub flash: Option<orion_node::flash::Pool>,
     pub config: Config,
-    pub store: Mutex<Control<Fake>>,
+    pub store: Mutex<Control<B>>,
     pub work: Notify,
 }
 pub fn now() -> u64 {
@@ -30,6 +33,24 @@ pub fn log(id: RequestId, event: &str, status: u16) {
 }
 #[tokio::main(worker_threads = 2)]
 pub async fn serve(config: Config) -> Result<(), &'static str> {
+    #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+    if config.flash {
+        let pool = orion_node::flash::Pool::bind().map_err(|_| "Flash supervisor unavailable")?;
+        return serve_with(config, pool.clone(), Some(pool)).await;
+    }
+    serve_with(
+        config,
+        Fake::default(),
+        #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+        None,
+    )
+    .await
+}
+async fn serve_with<B: Backend + 'static>(
+    config: Config,
+    backend: B,
+    #[cfg(all(target_os = "linux", feature = "dev-flash"))] flash: Option<orion_node::flash::Pool>,
+) -> Result<(), &'static str> {
     let listener = TcpListener::bind(config.address)
         .await
         .map_err(|_| "cannot bind development address")?;
@@ -38,7 +59,9 @@ pub async fn serve(config: Config) -> Result<(), &'static str> {
         .map_err(|_| "cannot read listener address")?;
     let app = Arc::new(App {
         config,
-        store: Mutex::new(Control::new(Fake::default())),
+        store: Mutex::new(Control::new(backend)),
+        #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+        flash,
         work: Notify::new(),
     });
     let mut clients = JoinSet::new();
@@ -56,7 +79,7 @@ pub async fn serve(config: Config) -> Result<(), &'static str> {
             _=&mut interrupt=>break,
             _=terminate.recv()=>break,
             _=app.work.notified()=>{
-                drain(&app,start)?;
+                drain(app.clone(),start).await?;
             }
             Some(res)=clients.join_next(), if !clients.is_empty()=>{
                 if res.is_err(){return Err("client task failed")}
@@ -78,15 +101,19 @@ pub async fn serve(config: Config) -> Result<(), &'static str> {
     while let Some(outcome) = clients.join_next().await {
         outcome.map_err(|_| "client task failed")?;
     }
-    drain(&app, start)?;
+    drain(app.clone(), start).await?;
     log(RequestId::generate(), "stopped", 0);
     Ok(())
 }
-fn drain(app: &App, start: Instant) -> Result<(), &'static str> {
-    let mut store = app.store.lock().map_err(|_| "store unavailable")?;
-    while store
-        .reconcile(now(), start.elapsed().as_millis() as u64)
-        .map_err(|_| "reconciliation failed")?
-    {}
-    Ok(())
+async fn drain<B: Backend + 'static>(app: Arc<App<B>>, start: Instant) -> Result<(), &'static str> {
+    tokio::task::spawn_blocking(move || {
+        let mut store = app.store.lock().map_err(|_| "store unavailable")?;
+        while store
+            .reconcile(now(), start.elapsed().as_millis() as u64)
+            .map_err(|_| "reconciliation failed")?
+        {}
+        Ok(())
+    })
+    .await
+    .map_err(|_| "worker failed")?
 }

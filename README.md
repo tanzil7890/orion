@@ -37,7 +37,11 @@ The public control path cannot execute guest code.
 
 ## Orion Flash
 
-The [Flash qualification guide](docs/compatibility/flash-function.md) covers
-the pinned KVM-only probe, its fixed echo guest, state retention and rewind.
-Run `cargo test --locked -p orion-runtime-flash` for the local checks.
-The hardware job is isolated from the HTTP service and the ordinary node.
+The [Flash guide](docs/compatibility/flash-function.md) shows how an authenticated
+loopback request reaches an isolated KVM runner in the development build.
+The worker embeds a fixed function guest. Create a fresh instance, retain state
+between calls, rewind, cancel or delete it. See the
+[measured component baseline](docs/benchmarks/flash-baseline.md) for timing
+boundaries and the [qualification decision](docs/adr/0010-flash-qualification.md)
+for the isolation and recovery model. Ordinary development still works without
+KVM. The release binary has no Flash serving mode.

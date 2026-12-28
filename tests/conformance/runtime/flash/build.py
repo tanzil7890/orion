@@ -42,7 +42,8 @@ def artifact(role, cache):
                     if hashlib.sha256(p.read_bytes()).hexdigest() == spec["archive"]), None)
         require(raw is not None, f"missing verified {role} archive")
     else:
-        source = json.loads(download(PIN["source"]))
+        record = os.environ.get("ORION_SOURCE_RECORD")
+        source = json.loads(Path(record).read_bytes() if record else download(PIN["source"]))
         require(str(source["id"]) == PIN["source"].split("/")[-1], "source identity")
         require(re.fullmatch("[a-z0-9-]+", source["name"]), "invalid package prefix")
         name = f"{source['name']}-{spec['suffix']}"
@@ -107,6 +108,13 @@ def stage(role, cache):
     source = (ROOT / "guests/flash-component/main.rs" if role == "guest"
               else ADAPTER / "qualification/main.rs")
     shutil.copyfile(source, work / "src/main.rs")
+    if role == "host":
+        for src in (ADAPTER / "qualification").glob("*.rs"):
+            shutil.copyfile(src, work / "src" / src.name)
+        for src in (ROOT / "services/orion-runner/src/flash").glob("*.rs"):
+            shutil.copyfile(src, work / "src" / src.name)
+        for src in (ROOT / "tests/performance/flash-activation").glob("*.rs"):
+            shutil.copyfile(src, work / "src" / src.name)
     spec = PIN[role]
     manifest = f"""[package]
 name = "orion-flash-{role}"
@@ -118,13 +126,27 @@ publish = false
 {alias} = {{package="{name}",version="={PIN['version']}",default-features=false,features=["{spec['feature']}"]}}
 """
     if role == "host":
-        manifest += 'orion-runtime-flash = { version = "=0.1.0-dev", path = ' + json.dumps(str(ADAPTER)) + ' }\n'
+        for package in ("orion-runtime-flash", "orion-runtime-api", "orion-domain",
+                        "orion-errors", "orion-testkit", "orion-protocol"):
+            path = json.dumps(str(ROOT / "crates" / package))
+            manifest += f'{package} = {{ version = "=0.1.0-dev", path = {path} }}\n'
+        manifest += 'getrandom = "=0.4.3"\nserde_json = "=1.0.157"\n'
+        manifest += 'rustix = { version = "=1.1.7", features = ["net","process","time"] }\n'
     (work / "Cargo.toml").write_text(manifest)
-    (work / "Cargo.lock").write_text(patched_seed(lock))
+    if role == "host":
+        # Materialize the reviewed consumer graph, including platform-only
+        # dependencies missing from the upstream example's lock.
+        seed = (ROOT / "third_party/checksums/flash-host.lock.in").read_text()
+        resolved = seed.replace("@SDK_PREFIX@", name.removesuffix("-host"))
+        (work / "Cargo.lock").write_text(resolved)
+        verify_lock(work)
+    else:
+        (work / "Cargo.lock").write_text(patched_seed(lock))
     # Metadata resolution runs no dependency build scripts. Verify the entire
     # consumer lock before permitting a frozen compile.
     platform = TARGET if role == "guest" else "x86_64-unknown-linux-gnu"
     cargo(work, "metadata", "--quiet", "--format-version=1", "--filter-platform", platform,
+          *(["--locked"] if role == "host" else []),
           *(["--offline"] if cache else []))
     verify_lock(work)
     entries = tomllib.loads((work / "Cargo.lock").read_text())["package"]
@@ -169,7 +191,7 @@ def main():
     print("Guest SHA-256", digest)
     expected = (ROOT / "third_party/checksums/flash.sha256").read_text().splitlines()
     require(f"{digest}  guest/orion-flash-guest" in expected, "unexpected guest digest")
-    cargo(host, "build", "--frozen", ORION_GUEST=str(image), ORION_SDK_VERSION=PIN["version"])
+    cargo(host, "build", "--frozen", "--release", ORION_GUEST=str(image), ORION_SDK_VERSION=PIN["version"])
     print("PASS compiled pinned KVM adapter with embedded fixed guest")
 
 

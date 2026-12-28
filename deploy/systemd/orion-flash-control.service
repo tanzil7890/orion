@@ -1,0 +1,35 @@
+[Unit]
+Description=Orion loopback Flash qualification API and node supervisor
+
+[Service]
+Type=exec
+User=orion-flash-node
+Group=orion-flash
+RuntimeDirectory=orion-flash
+RuntimeDirectoryMode=0750
+EnvironmentFile=/run/orion-flash-config/identity
+ExecStart=/run/orion-flash-config/orion-control serve
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+LimitCORE=0
+TasksMax=32
+MemoryMax=192M
+RuntimeMaxSec=180s
+TimeoutStopSec=5s
+KillMode=control-group

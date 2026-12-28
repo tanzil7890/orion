@@ -155,6 +155,7 @@ impl Backend for Fake {
             i.counter += 1
         }
         Ok(Output {
+            stderr: Vec::new(),
             stdout: value.into_bytes(),
             exit_code,
         })

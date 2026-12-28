@@ -1,12 +1,13 @@
 name: Orion isolated Linux qualification
 on:
+  workflow_dispatch:
   push:
-    branches: [work/orion-isolation-flash]
+    branches: [work/orion-isolation-flash, work/orion-flash-m3]
 permissions:
   contents: read
 jobs:
   isolation:
-    if: github.repository == 'tanzil7890/orion'
+    if: github.repository == 'tanzil7890/orion' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -53,14 +54,20 @@ jobs:
         run: sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/security/runner-isolation/qualify.py
 
   flash:
-    if: github.repository == 'tanzil7890/orion'
+    if: github.repository == 'tanzil7890/orion' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Read public source identity using the job's read-only token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api /repositories/883829350 > "$RUNNER_TEMP/orion-source.json"
       - name: Resolve and verify the pinned Flash dependencies
+        env:
+          ORION_SOURCE_RECORD: ${{ runner.temp }}/orion-source.json
         run: |
           rustup toolchain install 1.95.0 --profile minimal --target x86_64-unknown-none
           python3 -u tests/conformance/runtime/flash/build.py --resolve-only
@@ -87,6 +94,19 @@ jobs:
         run: python3 -u tests/conformance/runtime/flash/build.py --build-only
       - name: Verify refusal, two stateful calls, rewind and teardown
         run: bash tests/conformance/runtime/flash/run.sh
+      - name: Qualify authenticated Flash API on two isolated slots
+        if: runner.environment == 'github-hosted'
+        run: |
+          cargo build --locked -p orion-control --features dev-flash
+          sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/conformance/runtime/flash/api.py
+      - name: Measure resident and staged guest paths across 21000 lifecycles
+        run: bash tests/conformance/runtime/flash/run.sh --measure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: orion-flash-measurements
+          path: target/flash/measurements.log
+          if-no-files-found: error
+          retention-days: 14
       - name: Confirm the original development path still works
         run: |
           cargo build --locked -p orion-node -p orion-runner --features dev-fake
