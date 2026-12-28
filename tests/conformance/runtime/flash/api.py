@@ -187,7 +187,10 @@ def tests():
     print("PASS runner death, no lost identity reuse, sibling continuity and delete")
     for fixture, status in [("trap", 500), ("spin", 504)]:
         a = create()
-        execute(a, fixture, status=status, ms=100)
+        result = execute(a, fixture, status=status, ms=100)
+        expected = "internal" if fixture == "trap" else "deadline_exceeded"
+        assert result["error"]["code"] == expected
+        print("PASS guest fixture", fixture, expected)
         assert request(a)[0]["status"]["phase"] == "failed"
         delete(a)
         ready(2)
@@ -234,7 +237,7 @@ if __name__ == "__main__":
             logs = run("journalctl", "-u", unit, "-o", "cat", "-n", "10", "--no-pager", check=False)
             print(logs.replace(TOKEN, "[redacted]"))
         for line in run("journalctl", "-k", "-n", "100", "--no-pager", check=False).splitlines():
-            if 'profile="orion-flash"' in line:
+            if "orion-flash" in line and "apparmor" in line:
                 print(line[:350])
         raise
     finally:

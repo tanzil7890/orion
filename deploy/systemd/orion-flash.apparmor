@@ -18,5 +18,7 @@ profile orion-flash flags=(attach_disconnected,mediate_deleted) {
   /run/orion-flash/control.sock rw,
   network unix stream,
   signal (receive),
-  signal (send) peer=orion-flash,
+  # The SDK uses glibc SIGRTMIN (34) to interrupt its own vCPU thread.
+  # PrivatePIDs isolates the service, including under stacked security labels.
+  signal (send) set=(rtmin+2),
 }
