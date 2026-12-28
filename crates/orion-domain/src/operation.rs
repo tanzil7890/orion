@@ -1,7 +1,7 @@
 use crate::*;
 use orion_errors::Code;
 use serde::Serialize;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     #[serde(rename = "sandbox.create")]

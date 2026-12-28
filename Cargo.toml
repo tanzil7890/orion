@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/orion-application",
     "crates/orion-api-types",
     "crates/orion-testkit",
     "crates/orion-runtime-fake",
@@ -32,7 +33,7 @@ debug = "line-tables-only"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-uuid = { version = "1", features = ["v7"] }
+uuid = { version = "1", features = ["v7", "v4"] }
 orion-domain = { version = "=0.1.0-dev", path = "crates/orion-domain" }
 orion-errors = { version = "=0.1.0-dev", path = "crates/orion-errors" }
 orion-state-machine = { version = "=0.1.0-dev", path = "crates/orion-state-machine" }
@@ -40,3 +41,8 @@ orion-runtime-api = { version = "=0.1.0-dev", path = "crates/orion-runtime-api" 
 orion-runtime-fake = { version = "=0.1.0-dev", path = "crates/orion-runtime-fake" }
 orion-testkit = { version = "=0.1.0-dev", path = "crates/orion-testkit" }
 orion-api-types = { version = "=0.1.0-dev", path = "crates/orion-api-types" }
+sha2 = "0.10"
+axum = "0.8"
+tokio = { version = "1", features = ["macros","rt-multi-thread","time","signal","net","sync"] }
+subtle = "2"
+orion-application = { version = "=0.1.0-dev", path = "crates/orion-application" }
