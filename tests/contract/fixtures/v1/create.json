@@ -1,0 +1,7 @@
+{
+  "profile": "auto",
+  "image_or_template_ref": "dev.v1",
+  "resource_limits": {"cpu_millis": 250, "memory_mib": 128},
+  "required_capabilities": ["script"],
+  "labels": {"purpose": "smoke"}
+}

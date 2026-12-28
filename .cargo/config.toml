@@ -1,0 +1,4 @@
+[alias]
+xtask = "run --locked --quiet -p xtask --"
+[env]
+RUSTDOCFLAGS = "-D warnings"

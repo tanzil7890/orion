@@ -1,0 +1,21 @@
+# Node and runner transport
+
+Version 1 uses a four-byte big-endian size followed by one strict JSON
+envelope, capped at 8 KiB. The descriptor accepts only a built-in development
+fixture and deny-all policy. Host paths, descriptors, arbitrary code, tenant
+secrets, network destinations and guest byte streams are outside the schema.
+No remote transport is supported. Internal protobuf descriptors describe
+future integration types. The local codec is implemented in orion-protocol.
+
+On Linux, verify the expected peer PID and UID before reading frames. Use
+absolute deadlines for each exchange. The first exchange negotiates a version.
+Activation is once per process. Each subsequent request carries a matching
+organization, project, sandbox, generation, fence, monotonic sequence number
+and request ID. One outstanding command bounds backpressure. A bad frame,
+unexpected reply, timeout or disconnect retires the connection. Never replay
+a dispatched effect on a new channel. Cancellation can only be confirmed
+before execution. An already sent synchronous action can have unknown outcome.
+
+Run `cargo test --locked -p orion-protocol` for fragmented reads, truncation,
+invalid lengths and UTF-8, unknown fields, deterministic malformed frames,
+response mismatches, ownership checks and socket timeouts.

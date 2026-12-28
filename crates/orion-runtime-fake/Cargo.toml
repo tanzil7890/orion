@@ -1,0 +1,16 @@
+[package]
+name = "orion-runtime-fake"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-domain.workspace = true
+orion-errors.workspace = true
+orion-runtime-api.workspace = true
+
+[dev-dependencies]
+orion-testkit.workspace = true

@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package orion.v1;
+
+message ExecFrame {
+  string exec_id = 1;
+  uint64 sequence = 2;
+  oneof event {
+    bytes stdout = 3;
+    bytes stderr = 4;
+    int32 exit_code = 5;
+    bool cancel = 6;
+  }
+}

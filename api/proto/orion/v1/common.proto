@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package orion.v1;
+
+message ResourceKey {
+  string organization_id = 1;
+  string project_id = 2;
+  string sandbox_id = 3;
+  uint64 generation = 4;
+  uint64 fence = 5;
+}
+message Metadata {
+  ResourceKey key = 1;
+  uint64 resource_version = 2;
+  uint64 created_at_ms = 3;
+  uint64 updated_at_ms = 4;
+  map<string, string> labels = 5;
+}

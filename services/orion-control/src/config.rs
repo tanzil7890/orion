@@ -1,0 +1,85 @@
+use orion_application::Principal;
+use orion_domain::{OrganizationId, Scope};
+use std::{collections::BTreeMap, net::SocketAddrV4};
+
+pub struct Config {
+    pub address: SocketAddrV4,
+    pub token: String,
+    pub principal: Principal,
+}
+pub fn load() -> Result<Config, &'static str> {
+    let mut env = BTreeMap::new();
+    for (k, v) in std::env::vars_os() {
+        if k.as_encoded_bytes().starts_with(b"ORION__") {
+            env.insert(
+                k.into_string().map_err(|_| "invalid setting")?,
+                v.into_string().map_err(|_| "invalid setting")?,
+            );
+        }
+    }
+    parse(env)
+}
+fn parse(mut env: BTreeMap<String, String>) -> Result<Config, &'static str> {
+    if env.remove("ORION__ENVIRONMENT").as_deref() != Some("development") {
+        return Err("development environment required");
+    }
+    let address: SocketAddrV4 = env
+        .remove("ORION__CONTROL__LISTEN_ADDR")
+        .unwrap_or_else(|| "127.0.0.1:8080".into())
+        .parse()
+        .map_err(|_| "invalid development address")?;
+    if !address.ip().is_loopback() {
+        return Err("loopback required");
+    }
+    let token = env
+        .remove("ORION__CONTROL__TOKEN")
+        .ok_or("missing development token")?;
+    if !(32..=128).contains(&token.len())
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return Err("use a random token with 32 to 128 URL-safe characters");
+    }
+    let project = env
+        .remove("ORION__CONTROL__PROJECT_ID")
+        .ok_or("missing project")?
+        .parse()
+        .map_err(|_| "invalid project ID")?;
+    if !env.is_empty() {
+        return Err("unknown Orion setting");
+    }
+    Ok(Config {
+        address,
+        token,
+        principal: Principal {
+            scope: Scope {
+                org: OrganizationId::generate(),
+                project,
+            },
+            identity: 1,
+        },
+    })
+}
+#[test]
+fn fail_closed() {
+    let config = BTreeMap::from([
+        ("ORION__ENVIRONMENT".into(), "development".into()),
+        (
+            "ORION__CONTROL__PROJECT_ID".into(),
+            orion_domain::ProjectId::generate().to_string(),
+        ),
+        ("ORION__CONTROL__TOKEN".into(), "a".repeat(32)),
+    ]);
+    assert!(parse(config.clone()).is_ok());
+    for (k, v) in [
+        ("ORION__UNKNOWN", "true"),
+        ("ORION__ENVIRONMENT", "production"),
+        ("ORION__CONTROL__TOKEN", "x"),
+        ("ORION__CONTROL__LISTEN_ADDR", "0.0.0.0:8080"),
+    ] {
+        let mut c = config.clone();
+        c.insert(k.into(), v.into());
+        assert!(parse(c).is_err());
+    }
+}

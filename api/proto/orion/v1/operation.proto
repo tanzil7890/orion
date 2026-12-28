@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package orion.v1;
+
+import "orion/v1/common.proto";
+import "orion/v1/error.proto";
+message Operation {
+  string operation_id = 1;
+  ResourceKey target = 2;
+  string kind = 3;
+  string state = 4;
+  Failure error = 5;
+}
+message OperationEvent {
+  Operation operation = 1;
+  uint64 sequence = 2;
+}

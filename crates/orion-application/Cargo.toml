@@ -1,0 +1,22 @@
+[package]
+name = "orion-application"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-domain.workspace = true
+orion-errors.workspace = true
+orion-runtime-api.workspace = true
+orion-state-machine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+orion-runtime-fake.workspace = true
+orion-testkit.workspace = true

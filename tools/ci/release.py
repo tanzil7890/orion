@@ -1,0 +1,17 @@
+"""The production binary must have no path to the development backend."""
+import subprocess
+
+tree = subprocess.check_output(["cargo", "tree", "--locked", "-p", "orion-control", "-e", "normal"], text=True)
+if "orion-runtime-fake" in tree:
+    raise SystemExit("Development adapter in default control dependencies")
+blocked=subprocess.run(["cargo","check","--locked","--release","-p","orion-control","--features","dev-fake"],
+                       text=True,capture_output=True)
+if blocked.returncode==0 or "Model runtime is unavailable in production builds" not in blocked.stderr:
+    raise SystemExit("Missing or inconclusive production exclusion check")
+
+for package in ["orion-domain", "orion-errors", "orion-state-machine"]:
+    direct = subprocess.check_output(["cargo","tree","--locked","-p",package,"--depth","1","--prefix","none","-e","normal"],text=True)
+    allowed = {package,"serde","uuid","orion-domain","orion-errors"}
+    unexpected = {line.split()[0] for line in direct.splitlines()} - allowed
+    if unexpected:
+        raise SystemExit(f"Unexpected {package} dependencies {unexpected}")
