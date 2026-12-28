@@ -86,7 +86,7 @@ jobs:
       - name: Build the verified guest and host offline
         run: python3 -u tests/conformance/runtime/flash/build.py --build-only
       - name: Verify refusal, two stateful calls, rewind and teardown
-        run: bash tests/conformance/runtime/flash/run.sh
+        run: bash tests/conformance/runtime/flash/run.sh --benchmark
       - name: Confirm the original development path still works
         run: |
           cargo build --locked -p orion-node -p orion-runner --features dev-fake

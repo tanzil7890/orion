@@ -1,5 +1,6 @@
 //! Build only in the pinned external qualification workspace.
 #![forbid(unsafe_code)]
+mod benchmark;
 mod checks;
 mod runtime;
 use engine::{Sandbox, SandboxBuilder};
@@ -24,6 +25,9 @@ fn qualify() -> Result<(), Failure> {
     check_platform(env!("ORION_SDK_VERSION"))?;
     if !engine::is_hypervisor_present() {
         return Err(Failure::Device);
+    }
+    if std::env::args().nth(1).as_deref() == Some("benchmark") {
+        return benchmark::run().map_err(|_| Failure::Call);
     }
     let bytes = include_bytes!(env!("ORION_GUEST"));
     let mut first = build(SandboxBuilder::from_bytes(bytes.to_vec())).map_err(|_| Failure::Boot)?;

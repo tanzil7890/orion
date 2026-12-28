@@ -132,11 +132,20 @@ publish = false
         manifest += 'getrandom = "=0.4.3"\nserde_json = "=1.0.157"\n'
         manifest += 'rustix = { version = "=1.1.4", features = ["net","process","time"] }\n'
     (work / "Cargo.toml").write_text(manifest)
-    (work / "Cargo.lock").write_text(patched_seed(lock))
+    if role == "host":
+        # Materialize the reviewed consumer graph, including platform-only
+        # dependencies missing from the upstream example's lock.
+        seed = (ROOT / "third_party/checksums/flash-host.lock.in").read_text()
+        resolved = seed.replace("@SDK_PREFIX@", name.removesuffix("-host"))
+        (work / "Cargo.lock").write_text(resolved)
+        verify_lock(work)
+    else:
+        (work / "Cargo.lock").write_text(patched_seed(lock))
     # Metadata resolution runs no dependency build scripts. Verify the entire
     # consumer lock before permitting a frozen compile.
     platform = TARGET if role == "guest" else "x86_64-unknown-linux-gnu"
     cargo(work, "metadata", "--quiet", "--format-version=1", "--filter-platform", platform,
+          *(["--locked"] if role == "host" else []),
           *(["--offline"] if cache else []))
     verify_lock(work)
     entries = tomllib.loads((work / "Cargo.lock").read_text())["package"]
@@ -181,7 +190,7 @@ def main():
     print("Guest SHA-256", digest)
     expected = (ROOT / "third_party/checksums/flash.sha256").read_text().splitlines()
     require(f"{digest}  guest/orion-flash-guest" in expected, "unexpected guest digest")
-    cargo(host, "build", "--frozen", ORION_GUEST=str(image), ORION_SDK_VERSION=PIN["version"])
+    cargo(host, "build", "--frozen", "--release", ORION_GUEST=str(image), ORION_SDK_VERSION=PIN["version"])
     print("PASS compiled pinned KVM adapter with embedded fixed guest")
 
 

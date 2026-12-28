@@ -4,7 +4,7 @@ set -euo pipefail
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "$(id -u)" != 0
 test -c /dev/kvm
-probe=target/flash/host/target/debug/orion-flash-host
+probe=target/flash/host/target/release/orion-flash-host
 root=/run/orion-flash-test
 sudo -n mkdir -m 0755 "$root"
 sudo -n install -m 0555 "$probe" "$root/probe"
@@ -17,7 +17,12 @@ done < <(ldd "$probe" | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//)print $i}')
 sudo -n mkdir -p "$root"/{etc,dev,proc,sys,run,tmp,usr,var}
 
 qualify() {
-  local unit="$1"
+  local unit="$1" runtime=15s
+  local -a args=()
+  if [[ "$unit" == orion-flash-bench.service ]]; then
+    runtime=480s
+    args=(benchmark)
+  fi
   shift
   sudo -n systemd-run --unit="$unit" --service-type=exec --quiet --collect --wait --pipe \
     --uid=nobody --gid=nogroup -p "RootDirectory=$root" -p MountAPIVFS=yes \
@@ -29,8 +34,8 @@ qualify() {
     -p SystemCallArchitectures=native -p SystemCallFilter=@system-service \
     -p 'TemporaryFileSystem=/tmp:size=4M,noexec,nosuid,nodev' -p LimitCORE=0 \
     -p MemoryMax=384M -p MemorySwapMax=0 -p TasksMax=32 -p CPUQuota=100% \
-    -p LimitNOFILE=128 -p KillMode=control-group -p RuntimeMaxSec=15s -p TimeoutStopSec=2s \
-    "$@" /probe
+    -p LimitNOFILE=128 -p KillMode=control-group -p "RuntimeMaxSec=$runtime" -p TimeoutStopSec=2s \
+    "$@" /probe "${args[@]}"
 }
 
 status=0
@@ -50,3 +55,16 @@ for unit in orion-flash-{denied,probe}.service; do
   test ! -e "/sys/fs/cgroup/system.slice/$unit"
 done
 echo "PASS Flash service cgroups removed"
+if [[ "${1:-}" == --benchmark ]]; then
+  sudo -n install -m 0444 target/flash/guest/target/x86_64-unknown-none/release/orion-flash-guest "$root/image"
+  {
+    uname -srm
+    grep -m1 'model name' /proc/cpuinfo
+    grep 'MemTotal' /proc/meminfo
+    cat third_party/checksums/flash.sha256
+    qualify orion-flash-bench.service -p SupplementaryGroups=kvm \
+      -p BindPaths=/dev/kvm -p 'DeviceAllow=/dev/kvm rw'
+  } | tee target/flash/measurements.log
+  sudo -n rm "$root/image"
+  python3 tools/benchmark/flash.py target/flash/measurements.log
+fi
