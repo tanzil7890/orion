@@ -14,6 +14,7 @@ profile orion-fixture flags=(attach_disconnected,mediate_deleted) {
   /dev/urandom r,
   /control/ r,
   /control/control.sock rw,
+  /run/orion-node/control.sock rw,
   network unix stream,
   signal (receive),
   signal (send) peer=orion-fixture,

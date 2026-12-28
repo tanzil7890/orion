@@ -28,9 +28,7 @@ fn verify() -> io::Result<()> {
     require(
         matches!(
             profile.trim(),
-            "orion-fixture (enforce)"
-                | "orion-fixture//&unconfined (mixed)"
-                | "orion-fixture//&unconfined (enforce)"
+            "orion-fixture (enforce)" | "orion-fixture//&unconfined (enforce)"
         ) && fs::File::open("/policy-canary")
             .is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied),
         "fixture profile not enforced",
