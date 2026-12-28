@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/orion-domain",
+    "crates/orion-errors",
     "services/orion-control",
     "tools/xtask",
 ]
@@ -21,3 +23,10 @@ todo = "deny"
 overflow-checks = true
 panic = "abort"
 debug = "line-tables-only"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v7"] }
+orion-domain = { path = "crates/orion-domain" }
+orion-errors = { path = "crates/orion-errors" }
