@@ -5,6 +5,7 @@ def progress(name):
     text = Path(name).read_text()
     return tuple(text.split(start, 1)[1].split(end, 1)[0] for start, end in (
         ("## Current implementation","## 0."),
+        ("## Milestone 2 —", "## Milestone 4 —"),
         ("# 32. First Pull Requests","# 33."),
         ("## 37.9 Implementation status","\0")
     ))

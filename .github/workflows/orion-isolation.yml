@@ -1,0 +1,93 @@
+name: Orion isolated Linux qualification
+on:
+  push:
+    branches: [work/orion-isolation-flash]
+permissions:
+  contents: read
+jobs:
+  isolation:
+    if: github.repository == 'tanzil7890/orion'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the disposable Linux host
+        run: |
+          set -euo pipefail
+          uname -srm
+          systemctl --version
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          cat /sys/fs/cgroup/cgroup.controllers
+          findmnt -n -o SOURCE,FSTYPE /
+          sudo -n cat /sys/kernel/security/lsm
+          command -v apparmor_parser
+          stat -c 'KVM %A %U %G' /dev/kvm
+          sudo -n systemd-run --wait --collect --pipe --quiet --uid=nobody --gid=nogroup \
+            -p SupplementaryGroups=kvm -p PrivatePIDs=yes -p NoNewPrivileges=yes \
+            -p CapabilityBoundingSet= -p PrivateNetwork=yes -p PrivateIPC=yes \
+            -p CPUQuota=10% -p MemoryMax=128M -p TasksMax=16 -p RuntimeMaxSec=20s \
+            -p 'IOReadBandwidthMax=/ 16M' -p 'IOWriteBandwidthMax=/ 16M' \
+            /usr/bin/python3 -I - <<'PY'
+          import fcntl
+          import os
+          from pathlib import Path
+          if os.geteuid() == 0 or os.getpid() != 1:
+              raise SystemExit("Missing user or PID isolation")
+          with open("/dev/kvm", "rb+", buffering=0) as device:
+              if fcntl.ioctl(device, 0xAE00) != 12:
+                  raise SystemExit("KVM API mismatch")
+          print("KVM API 12 supported as unprivileged PID 1")
+          unit = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().strip().split("::/")[1]
+          print("I/O", (unit / "io.max").read_text())
+          PY
+      - name: Check development lifecycle and default refusal
+        run: |
+          cargo build --locked -p orion-node -p orion-runner --features dev-fake
+          python3 tests/integration/node-runner/runner_test.py
+      - name: Compile debug-only failure probes
+        run: cargo build --locked -p orion-runner --features qualification
+      - name: Exercise isolated fixture slots on a disposable host
+        if: runner.environment == 'github-hosted'
+        run: sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/security/runner-isolation/qualify.py
+
+  flash:
+    if: github.repository == 'tanzil7890/orion'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve and verify the pinned Flash dependencies
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target x86_64-unknown-none
+          python3 -u tests/conformance/runtime/flash/build.py --resolve-only
+      - name: Install the pinned repository audit tools
+        run: bash tools/ci/setup.sh
+      - name: Audit the locked Flash host and guest separately
+        env:
+          RUSTUP_TOOLCHAIN: 1.95.0
+        run: |
+          set -euo pipefail
+          for role in guest host; do
+            platform=x86_64-unknown-none
+            if [[ "$role" = host ]]; then platform=x86_64-unknown-linux-gnu; fi
+            work="$PWD/target/flash/$role"
+            if ! cargo deny --manifest-path "$work/Cargo.toml" --locked --target "$platform" \
+                 check --hide-inclusion-graph >"$work/audit.log" 2>&1; then
+              grep -Eo 'RUSTSEC-[0-9-]+|error\[[a-z-]+\]' "$work/audit.log" || true
+              tail -n 1 "$work/audit.log"
+              exit 1
+            fi
+            echo "PASS $role advisory, source, license and dependency policy"
+          done
+      - name: Build the verified guest and host offline
+        run: python3 -u tests/conformance/runtime/flash/build.py --build-only
+      - name: Verify refusal, two stateful calls, rewind and teardown
+        run: bash tests/conformance/runtime/flash/run.sh
+      - name: Confirm the original development path still works
+        run: |
+          cargo build --locked -p orion-node -p orion-runner --features dev-fake
+          target/debug/orion-node dev-smoke

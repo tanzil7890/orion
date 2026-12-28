@@ -15,3 +15,9 @@ for package in ["orion-domain", "orion-errors", "orion-state-machine"]:
     unexpected = {line.split()[0] for line in direct.splitlines()} - allowed
     if unexpected:
         raise SystemExit(f"Unexpected {package} dependencies {unexpected}")
+
+for package in ["orion-control", "orion-node"]:
+    tree = subprocess.check_output(
+        ["cargo","tree","--locked","-p",package,"-e","normal"],text=True)
+    if "orion-runtime-flash" in tree:
+        raise SystemExit(f"Flash qualification linked into {package}")

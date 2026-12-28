@@ -49,6 +49,11 @@ pub enum Command {
         policy: Policy,
         lease_ms: u32,
     },
+    ActivateIsolated {
+        lease: Lease,
+        profile: crate::Profile,
+        expires_ms: u64,
+    },
     Exec {
         lease: Lease,
         fixture: Fixture,
@@ -66,6 +71,7 @@ impl Command {
         match self {
             Self::Hello { .. } => None,
             Self::Activate { lease, .. }
+            | Self::ActivateIsolated { lease, .. }
             | Self::Exec { lease, .. }
             | Self::Cancel { lease, .. }
             | Self::Terminate { lease } => Some(*lease),
@@ -99,7 +105,12 @@ impl Request {
             {
                 Ok(())
             }
-            Command::Hello { .. } | Command::Activate { .. } => Err(Code::Conflict),
+            Command::ActivateIsolated { profile, .. } if sequence == 1 && active.is_none() => {
+                profile.verify()
+            }
+            Command::Hello { .. } | Command::Activate { .. } | Command::ActivateIsolated { .. } => {
+                Err(Code::Conflict)
+            }
             _ if active.is_some() && self.command.lease() == active => Ok(()),
             _ => Err(Code::StaleFence),
         }

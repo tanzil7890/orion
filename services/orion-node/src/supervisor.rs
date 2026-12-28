@@ -25,12 +25,94 @@ impl Drop for OwnedChild {
 }
 struct Runner {
     child: OwnedChild,
+    session: Session,
+}
+pub(crate) struct Session {
     channel: Channel,
     sequence: u64,
     active: Option<Lease>,
     expires: Instant,
     retired: bool,
 }
+impl Session {
+    pub(crate) fn open(
+        socket: std::os::unix::net::UnixStream,
+        expires: Instant,
+    ) -> io::Result<Self> {
+        let mut runner = Self {
+            channel: Channel::new(socket, expires),
+            sequence: 0,
+            active: None,
+            expires,
+            retired: false,
+        };
+        if runner.call(Command::Hello {
+            min: VERSION,
+            max: VERSION,
+        }) != Ok(Outcome::Accepted)
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(runner)
+    }
+    pub(crate) fn call(&mut self, command: Command) -> Result<Outcome> {
+        let now = Instant::now();
+        if self.retired || now >= self.expires {
+            return Err(Code::DeadlineExceeded);
+        }
+        let req = Request {
+            version: VERSION,
+            id: RequestId::generate(),
+            sequence: self.sequence,
+            deadline_ms: 1000,
+            command,
+        };
+        req.validate(self.sequence, self.active)?;
+        let hard_stop = match &req.command {
+            Command::ActivateIsolated { expires_ms, .. } => {
+                Some(now + remaining(*expires_ms, monotonic_ms())?)
+            }
+            _ => None,
+        };
+        let deadline = self
+            .expires
+            .min(now + Duration::from_millis(req.deadline_ms.into()));
+        self.channel
+            .until(deadline.min(hard_stop.unwrap_or(deadline)));
+        // A broken exchange permanently retires this channel. A timed-out
+        // caller cannot assume that a dispatched mutation did not run.
+        self.retired = true;
+        write_frame(&mut self.channel, &req).map_err(|_| Code::OutcomeUnknown)?;
+        let reply: Reply = read_frame(&mut self.channel).map_err(|_| Code::OutcomeUnknown)?;
+        let result = reply.correlate(&req)?;
+        match (&req.command, &result) {
+            (_, Outcome::Rejected(code)) => return Err(*code),
+            (
+                Command::Activate {
+                    lease, lease_ms, ..
+                },
+                Outcome::Accepted,
+            ) => {
+                self.active = Some(*lease);
+                self.expires = now + Duration::from_millis((*lease_ms).into());
+            }
+            (Command::ActivateIsolated { lease, .. }, Outcome::Accepted) => {
+                self.active = Some(*lease);
+                self.expires = hard_stop.ok_or(Code::Internal)?;
+            }
+            (Command::Hello { .. } | Command::Terminate { .. }, Outcome::Accepted)
+            | (Command::Exec { .. }, Outcome::Value(_)) => {}
+            _ => return Err(Code::OutcomeUnknown),
+        }
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or(Code::ResourceExhausted)?;
+        self.retired = matches!(req.command, Command::Terminate { .. });
+        Ok(result)
+    }
+}
+
 impl Runner {
     fn spawn() -> io::Result<Self> {
         if rustix::process::geteuid().is_root() {
@@ -69,70 +151,13 @@ impl Runner {
             }
         };
         socket.set_nonblocking(false)?;
-        let mut runner = Self {
+        Ok(Self {
             child,
-            channel: Channel::new(socket, expires),
-            sequence: 0,
-            active: None,
-            expires,
-            retired: false,
-        };
-        if runner.call(Command::Hello {
-            min: VERSION,
-            max: VERSION,
-        }) != Ok(Outcome::Accepted)
-        {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(runner)
-    }
-    fn call(&mut self, command: Command) -> Result<Outcome> {
-        let now = Instant::now();
-        if self.retired || now >= self.expires {
-            return Err(Code::DeadlineExceeded);
-        }
-        let req = Request {
-            version: VERSION,
-            id: RequestId::generate(),
-            sequence: self.sequence,
-            deadline_ms: 1000,
-            command,
-        };
-        req.validate(self.sequence, self.active)?;
-        self.channel.until(
-            self.expires
-                .min(now + Duration::from_millis(req.deadline_ms.into())),
-        );
-        // A broken exchange permanently retires this channel. A timed-out
-        // caller cannot assume that a dispatched mutation did not run.
-        self.retired = true;
-        write_frame(&mut self.channel, &req).map_err(|_| Code::OutcomeUnknown)?;
-        let reply: Reply = read_frame(&mut self.channel).map_err(|_| Code::OutcomeUnknown)?;
-        let result = reply.correlate(&req)?;
-        match (&req.command, &result) {
-            (_, Outcome::Rejected(code)) => return Err(*code),
-            (
-                Command::Activate {
-                    lease, lease_ms, ..
-                },
-                Outcome::Accepted,
-            ) => {
-                self.active = Some(*lease);
-                self.expires = now + Duration::from_millis((*lease_ms).into());
-            }
-            (Command::Hello { .. } | Command::Terminate { .. }, Outcome::Accepted)
-            | (Command::Exec { .. }, Outcome::Value(_)) => {}
-            _ => return Err(Code::OutcomeUnknown),
-        }
-        self.sequence = self
-            .sequence
-            .checked_add(1)
-            .ok_or(Code::ResourceExhausted)?;
-        self.retired = matches!(req.command, Command::Terminate { .. });
-        Ok(result)
+            session: Session::open(socket, expires)?,
+        })
     }
     fn terminate(mut self, lease: Lease) -> Result<()> {
-        self.call(Command::Terminate { lease })?;
+        self.session.call(Command::Terminate { lease })?;
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
             if let Some(status) = self.child.0.try_wait().map_err(|_| Code::Unavailable)? {
@@ -180,7 +205,7 @@ pub fn smoke() -> Result<()> {
         journal
             .begin(runner.child.0.id(), lease)
             .map_err(startup_error)?;
-        runner.call(Command::Activate {
+        runner.session.call(Command::Activate {
             lease,
             limits: Limits::new(100, 64)?,
             artifact: Artifact::DevV1,
@@ -191,7 +216,7 @@ pub fn smoke() -> Result<()> {
             fence: lease.fence.next()?,
             ..lease
         };
-        if runner.call(Command::Terminate { lease: old }) != Err(Code::StaleFence) {
+        if runner.session.call(Command::Terminate { lease: old }) != Err(Code::StaleFence) {
             return Err(Code::Internal);
         }
         for (fixture, value) in [
@@ -199,7 +224,7 @@ pub fn smoke() -> Result<()> {
             (Fixture::Increment, 1),
             (Fixture::Increment, 2),
         ] {
-            if runner.call(Command::Exec { lease, fixture })? != Outcome::Value(value) {
+            if runner.session.call(Command::Exec { lease, fixture })? != Outcome::Value(value) {
                 return Err(Code::Internal);
             }
         }
@@ -217,4 +242,30 @@ pub fn smoke() -> Result<()> {
 fn startup_error(err: io::Error) -> Code {
     eprintln!("runner startup: {:?}", err.kind());
     Code::Unavailable
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    #[test]
+    fn malformed_runner_is_retired_and_the_next_channel_can_negotiate() {
+        for size in [0, MAX_FRAME as u32 + 1, u32::MAX, 1] {
+            let (client, mut peer) = UnixStream::pair().unwrap();
+            let fake = thread::spawn(move || {
+                let req: Request = read_frame(&mut peer).unwrap();
+                if size == 1 {
+                    write_frame(peer, &Reply::for_request(&req, Outcome::Accepted)).unwrap();
+                } else {
+                    peer.write_all(&size.to_be_bytes()).unwrap();
+                }
+            });
+            assert_eq!(
+                Session::open(client, Instant::now() + STARTUP).is_ok(),
+                size == 1
+            );
+            fake.join().unwrap();
+        }
+    }
 }

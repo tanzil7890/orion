@@ -94,6 +94,19 @@ class Runner(unittest.TestCase):
                 self.assertEqual(result,{"rejected":err})
                 self.assertNotEqual(p.wait(timeout=2),0)
 
+    def test_replay_activation_and_stale_mutations(self):
+        old = dict(LEASE, fence=2)
+        for command,reason in [
+            ({"kind":"activate","lease":old,"lease_ms":500,"artifact":"dev_v1",
+              "policy":"deny_all","limits":{"cpu_millis":100,"memory_mib":64}},"conflict"),
+            ({"kind":"exec","lease":old,"fixture":"increment"},"stale_fence"),
+            ({"kind":"cancel","target":"req"+SUFFIX,"lease":old},"stale_fence"),
+        ]:
+            with child() as (p,s):
+                activate(s)
+                self.assertEqual(exchange(s,2,command),{"rejected":reason})
+                self.assertNotEqual(p.wait(timeout=2),0)
+
     def test_untrusted_length_and_disconnect(self):
         for payload in (b"\xff"*4,b"\0"*4,b"\0\0\0\1\xff",b"\0\0\0\x08{}"):
             with child() as (p,s):

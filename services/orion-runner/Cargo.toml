@@ -14,6 +14,7 @@ required-features = ["dev-fake"]
 
 [features]
 default = []
+qualification = ["dev-fake"]
 dev-fake = ["dep:orion-runtime-fake"]
 
 [target.'cfg(target_os = "linux")'.dependencies]

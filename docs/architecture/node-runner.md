@@ -19,3 +19,19 @@ before execution. An already sent synchronous action can have unknown outcome.
 Run `cargo test --locked -p orion-protocol` for fragmented reads, truncation,
 invalid lengths and UTF-8, unknown fields, deterministic malformed frames,
 response mismatches, ownership checks and socket timeouts.
+
+## Isolated activation
+
+After Hello, isolated services accept only ActivateIsolated. Its profile
+binds a built-in fixture manifest, deny-all policy, two SHA-256 digests,
+100 millicores, 64 MiB and an empty endpoint array. Receivers compare the
+complete profile. These digests identify constant descriptors, not executable
+artifacts. Both peers use the same host monotonic clock and subtract a 25 ms
+shutdown reserve from absolute expiry. The legacy harness rejects this
+variant, and the isolated runner rejects legacy activation.
+
+The privileged setup and fixed slots are specified in
+[ADR 0008](../adr/0008-one-sandbox-per-runner.md). A malformed hello
+response quarantines its slot without dispatch. An ambiguous mutation
+retires the connection and holds ownership until recovery. Normal shutdown
+releases the channel, service group and journal in that order.

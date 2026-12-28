@@ -44,6 +44,8 @@ impl Identity {
 struct Entry {
     version: u8,
     process: Identity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slot: Option<crate::isolation::Slot>,
     lease: Lease,
 }
 
@@ -101,16 +103,29 @@ impl Journal {
             return Err(ErrorKind::InvalidData.into());
         }
         let entry: Entry = serde_json::from_reader(file.take(2049))?;
-        if entry.version != 1 {
+        if !matches!((entry.version, entry.slot), (1, None) | (2, Some(_))) {
             return Err(ErrorKind::InvalidData.into());
         }
         if Identity::inspect(entry.process.pid)?.as_ref() == Some(&entry.process) {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
+        if let Some(slot) = entry.slot
+            && slot.group().try_exists()?
+        {
             return Err(ErrorKind::AlreadyExists.into());
         }
         fs::remove_file(&self.path)?;
         self.dir.sync_all()
     }
     pub fn begin(&self, pid: u32, lease: Lease) -> io::Result<()> {
+        self.begin_slot(pid, lease, None)
+    }
+    pub fn begin_slot(
+        &self,
+        pid: u32,
+        lease: Lease,
+        slot: Option<crate::isolation::Slot>,
+    ) -> io::Result<()> {
         let process = Identity::inspect(pid)?.ok_or(ErrorKind::NotFound)?;
         let mut file = OpenOptions::new()
             .write(true)
@@ -118,7 +133,8 @@ impl Journal {
             .mode(0o600)
             .open(&self.path)?;
         let bytes = serde_json::to_vec(&Entry {
-            version: 1,
+            version: if slot.is_some() { 2 } else { 1 },
+            slot,
             lease,
             process,
         })?;

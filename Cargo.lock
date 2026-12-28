@@ -412,6 +412,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -443,6 +444,10 @@ dependencies = [
  "orion-runtime-api",
  "orion-testkit",
 ]
+
+[[package]]
+name = "orion-runtime-flash"
+version = "0.1.0-dev"
 
 [[package]]
 name = "orion-state-machine"

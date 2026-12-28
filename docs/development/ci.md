@@ -18,3 +18,13 @@ introduction has no previous schema on main. Later comparisons use the base
 commit. A deliberate deletion and a stale generated fixture must be rejected.
 The handbook progress checker compares the work list and handoff sections
 across the two filenames.
+
+## Work branch checks
+
+Trusted pushes to `work/orion-isolation-flash` run the standard checks plus
+two disposable Linux jobs. The [fixture tests](../security/node-hardening.md)
+require strict service and controller policies. The [Flash probe](../compatibility/flash-function.md)
+validates the external archives and locks, audits each target graph, builds
+offline and checks a pinned ELF digest before launching the fixed guest.
+Only the standard repository checks run for pull requests. Keep privileged
+tests on newly provisioned, trusted GitHub-hosted VMs.
