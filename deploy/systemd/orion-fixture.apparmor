@@ -1,0 +1,20 @@
+# Only files in the minimal root and a single control socket are required.
+profile orion-fixture flags=(attach_disconnected,mediate_deleted) {
+  /orion-runner mrix,
+  /lib*/** mr,
+  /usr/lib*/** mr,
+  /etc/ld.so.cache r,
+  /proc/ r,
+  /proc/[0-9]*/{status,stat,limits,attr/current,mountinfo} r,
+  /proc/[0-9]*/task/[0-9]*/{status,stat} r,
+  /proc/[0-9]*/fd/ r,
+  /tmp/ rw,
+  owner /tmp/** rw,
+  /dev/null rw,
+  /dev/urandom r,
+  /control/ r,
+  /control/control.sock rw,
+  network unix stream,
+  signal (receive),
+  signal (send) peer=orion-fixture,
+}

@@ -13,7 +13,13 @@ fn assessment() -> Value {
         .filter(|c| !available.contains(c))
         .collect();
     let kvm = Path::new("/dev/kvm").exists();
-    let namespaces = ["mnt", "net", "pid", "user"]
+    let kvm_access = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm")
+        .is_ok();
+    let clock_ok = clock_healthy();
+    let namespaces = ["mnt", "net", "pid", "user", "ipc"]
         .iter()
         .all(|n| std::fs::read_link(format!("/proc/self/ns/{n}")).is_ok());
     #[cfg(target_os = "linux")]
@@ -30,6 +36,12 @@ fn assessment() -> Value {
     if !kvm {
         blockers.push("missing_kvm_device")
     }
+    if !kvm_access {
+        blockers.push("no_kvm_access");
+    }
+    if !clock_ok {
+        blockers.push("unhealthy_clock");
+    }
     if !missing.is_empty() {
         blockers.push("missing_controllers")
     }
@@ -40,7 +52,7 @@ fn assessment() -> Value {
         blockers.push("insufficient_or_unknown_free_space")
     }
     json!({"architecture":std::env::consts::ARCH,"system":std::env::consts::OS,
-        "kvm_device_present":kvm,"cgroup_v2_present":controllers.is_some(),"missing_controllers":missing,
+        "clock_healthy":clock_ok,"kvm_open":kvm_access,"kvm_device_present":kvm,"cgroup_v2_present":controllers.is_some(),"missing_controllers":missing,
         "namespace_handles_present":namespaces,"available_disk_bytes":disk,
         "admitted":blockers.is_empty(),"blockers":blockers})
 }
@@ -62,4 +74,52 @@ fn unqualified_host_is_never_admitted() {
             .unwrap()
             .contains(&json!("unverified_isolation_policy"))
     );
+}
+
+fn clock_healthy() -> bool {
+    use std::time::{Duration, Instant, SystemTime};
+    let wall = SystemTime::now();
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(2));
+    let delta = start.elapsed();
+    delta >= Duration::from_millis(1)
+        && wall
+            .elapsed()
+            .is_ok_and(|d| d.abs_diff(delta) < Duration::from_millis(100))
+}
+
+#[cfg(all(target_os = "linux", feature = "dev-fake"))]
+pub fn fixture_preflight() -> std::io::Result<()> {
+    use std::{
+        fs::{File, OpenOptions, remove_file},
+        io::{Error, Write},
+    };
+    let report = assessment();
+    for blocker in report["blockers"]
+        .as_array()
+        .ok_or(Error::other("assessment failed"))?
+    {
+        if !matches!(
+            blocker.as_str(),
+            Some(
+                "missing_kvm_device"
+                    | "no_kvm_access"
+                    | "unqualified_guest_runtime"
+                    | "unverified_isolation_policy"
+                    | "unverified_resource_accounting"
+            )
+        ) {
+            return Err(Error::other(format!("host refused {blocker}")));
+        }
+    }
+    // Exercise the same exclusive, synced filesystem operations used for recovery.
+    let path = format!(".orion/probe-{}", orion_domain::RequestId::generate());
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)?;
+    remove_file(&path)?;
+    file.write_all(b"probe")?;
+    file.sync_all()?;
+    File::open(".orion")?.sync_all()
 }

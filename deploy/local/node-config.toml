@@ -1,0 +1,11 @@
+# Disposable qualification VM only. These match the compiled fixture identities.
+node_uid = 60870
+socket_gid = 60870
+runner_a_uid = 60871
+runner_b_uid = 60872
+cpu_millis = 100
+memory_mib = 64
+tasks = 16
+scratch_mib = 4
+bytes_per_second = 16000000
+open_files = 32
