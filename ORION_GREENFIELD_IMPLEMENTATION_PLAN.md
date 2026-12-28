@@ -16,8 +16,8 @@
 | 0 · Foundation | Development checks pass. Repository protection and owner decisions remain open | Rust workspace, CI, dependency scans and unsigned manifest |
 | 1 · Modeled lifecycle | Verified in development | Authenticated loopback API, retry safety, state transitions and conformance |
 | 2 · Linux node and runner | Complete for the development fixture | [20 isolated activations, enforced limits, fault injection and restart recovery](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679) |
-| 3 · Orion Flash | Started. Package 13 verified, 14–15 partial | [KVM guest, stateful calls and independent counters after rewind](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631423113) |
-| 4–15 · Capability brokers through general availability | Pending | No production backend or measured performance claim |
+| 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
+| 4–15 · Capability brokers through general availability | Pending | Production workloads, durable state and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -3073,16 +3073,29 @@ docs/adr/0008-one-sandbox-per-runner.md
 
 ## Milestone 3 — Orion Flash Function Runtime Vertical Slice
 
-**In progress · December 28, 2026.** The [audited hardware job](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631423113)
-ran the checked-in guest via a KVM-only service. The pinned build and
-policy checks are separate from normal node and HTTP builds. See [the supported contract](docs/compatibility/flash-function.md).
+**Complete for the G2 development scope · December 28, 2026.**
+The [hardware job](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) exercises the authenticated loopback API,
+the node supervisor and two single-use KVM services on a disposable Linux VM.
+[Repository checks](https://github.com/tanzil7890/orion/actions/runs/52275386794) and [the original isolation suite](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662236542)
+cover rollback and compatibility. See the [Flash API guide](docs/compatibility/flash-function.md)
+and [runtime decision](docs/adr/0010-flash-qualification.md).
 
-- [x] Package 13. Pin release 0.20.0, verify both registry archives and the original revision and license, verify the complete consumer locks, test missing-device refusal and execute the guest. Confirm rollback with the development harness.
-- [x] Fixed guest experiment. Validate 1–128 byte echo payloads and a call counter. Reject malformed frames. Confirm retained state across successive calls.
-- [x] In-memory experiment. Create a tenant-empty template, create a second instance, then rewind the first. Confirm the two counters remain independent.
-- [ ] Package 14. Integrate the runtime trait with an approved runner slot, typed errors, per-call interruption, cancellation, bounded streams, trap and flood tests. No external workload routing yet.
-- [ ] Package 15. Verify per-instance nonce and entropy, mutable memory isolation under stress, compatibility and explicit refusal of unsupported snapshot operations.
-- [ ] Package 16. Measure cold and warm paths on a reference host, publish the methodology and qualify regression thresholds. No latency target has been measured.
+- [x] Package 13. Verify SDK release 0.20.0, source, license, archive checksums, complete dependency locks and the guest ELF. Refuse missing KVM or an incompatible version. Retest the model.
+- [x] Package 14. Implement create, inspect, execute, cancellation and termination with authenticated, bounded IPC. Check capability rejection, separate stdout and stderr, duplicate IDs, malformed input, trap, loop, flood and runner loss.
+- [x] Package 15. Clone the clean in-memory template, retain state across calls and rewind explicitly. Reseed nonce and random sample on every clone and rewind. Check independent counters, 42,000 fresh identities and explicit rejection of durable checkpoints.
+- [x] Package 16. Record [host metadata](docs/benchmarks/reference-host.md) and [timing distributions](docs/benchmarks/flash-baseline.md) for acquisition, artifact reads, boot, clone, first call, rewind and synchronous teardown. Enforce three-batch budgets and resource checks over 21,000 lifecycles.
+
+On the reference VM, the median of batch medians was 1.477 ms for a warm
+clone, 0.346 ms for rewind and 5.770 ms for synchronous teardown. Across
+12 loopback samples, create through first echo took a median 4.836 ms with
+spare capacity. Replenishing that capacity took 231.874 ms. Keep pool
+replenishment separate when estimating burst performance.
+
+The isolated runner consumes the pinned open-source engine for execution,
+interrupts and snapshot operations. Orion implements the application contract,
+lease checks, control API, supervision and qualification tests. The ordinary
+model remains available. Arbitrary guest uploads, durable snapshots, network,
+filesystem, shell execution and production traffic remain disabled.
 
 ### Goal
 
@@ -4261,9 +4274,9 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 11. **Runner pool and process isolation** — fake runtime only.
 - [x] 12. **Cgroup/namespace/fencing lifecycle** — cleanup stress.
 - [x] 13. **Pinned Orion Flash dependency and self-test** — no user code yet.
-- [ ] 14. **Minimal Orion Flash guest exec** — fixed echo verified, runner integration and failure handling pending.
-- [ ] 15. **Orion Flash snapshot/restore** — rewind and counter isolation verified, reseeding and stress tests pending.
-- [ ] 16. **Orion Flash performance baseline** — node-local breakdown.
+- [x] 14. **Minimal Orion Flash guest exec** — authenticated API, isolated runner, deadline, cancellation and failure tests.
+- [x] 15. **Orion Flash snapshot/restore** — clean clones, explicit rewind, fresh random state and durable-operation rejection.
+- [x] 16. **Orion Flash performance baseline** — [recorded KVM measurements and regression budgets](docs/benchmarks/flash-baseline.md).
 - [ ] 17. **Typed capability policy** — deny-by-default.
 - [ ] 18. **Filesystem broker read-only** — path escape tests.
 - [ ] 19. **Filesystem broker writable overlay** — quota and race tests.
@@ -4871,7 +4884,8 @@ not mark a production gate as passed.
 - [x] Linux fixture processes, watchdog, recovery journal, crash and repeated teardown tests.
 - [x] Packages 11–12. Fixed Linux runner isolation, enforcement, fenced activation, crash cleanup and restart recovery.
 - [x] Package 13. Pinned Orion Flash qualification build, negative device check, real KVM guest calls and return to the development model.
-- [ ] Finish packages 14–16, starting with runner integration, bounded output, deadline handling and trap recovery.
+- [x] Packages 14–16. Qualified fixed Flash guest, API, isolated runner, in-memory template reuse, fault handling and measured node-local regression limits.
+- [ ] Next up is package 17 in Milestone 4. Define a typed, versioned policy that denies unknown capabilities before enabling any broker.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General guest execution, durable storage, production isolation and performance qualification.
 
