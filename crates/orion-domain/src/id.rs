@@ -52,7 +52,8 @@ id!(NodeId, "nod_");
 id!(OperationId, "op_");
 id!(RequestId, "req_");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scope {
     pub org: OrganizationId,
     pub project: ProjectId,

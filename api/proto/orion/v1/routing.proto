@@ -1,0 +1,10 @@
+syntax = "proto3";
+package orion.v1;
+
+import "orion/v1/common.proto";
+
+message RouteBinding {
+  ResourceKey key = 1;
+  uint64 revision = 2;
+  uint32 deadline_ms = 3;
+}

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/orion-protocol",
     "crates/orion-application",
     "crates/orion-api-types",
     "crates/orion-testkit",
@@ -48,3 +49,5 @@ subtle = "2"
 orion-application = { version = "=0.1.0-dev", path = "crates/orion-application" }
 hyper = { version = "1", features = ["http1","server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+orion-protocol = { version = "=0.1.0-dev", path = "crates/orion-protocol" }
+rustix = { version = "1.1", features=["net","process","fs","thread"] }
