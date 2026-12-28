@@ -72,11 +72,10 @@ struct Spare {
     session: Session,
 }
 impl Spare {
-    fn verify(&self) -> io::Result<()> {
-        let pid = self.pid;
+    fn verify(slot: Slot, pid: u32) -> io::Result<()> {
         let group = fs::read_to_string(format!("/proc/{pid}/cgroup"))?;
         require(
-            group.trim() == format!("0::/system.slice/{}", self.slot.service()),
+            group.trim() == format!("0::/system.slice/{}", slot.service()),
             "runner cgroup",
         )?;
         let status = fs::read_to_string(format!("/proc/{pid}/status"))?;
@@ -104,9 +103,9 @@ impl Spare {
             }),
             "private PID namespace",
         )?;
-        self.slot.check_limits()
+        slot.check_limits()
     }
-    fn accept(socket: UnixStream, until: Instant) -> io::Result<Self> {
+    fn accept(socket: UnixStream, until: Instant) -> io::Result<(Slot, Option<Self>)> {
         let cred = rustix::net::sockopt::socket_peercred(&socket)?;
         let slot = match cred.uid.as_raw() {
             60871 => Slot::A,
@@ -115,16 +114,19 @@ impl Spare {
         };
         require(cred.gid.as_raw() == UID, "socket group")?;
         socket.set_nonblocking(false)?;
-        let peer = Self {
-            slot,
-            pid: cred.pid.as_raw_pid() as u32,
-            session: Session::open(socket, until)?,
+        let pid = cred.pid.as_raw_pid() as u32;
+        Self::verify(slot, pid)?;
+        let spare = match Session::open(socket, until) {
+            Ok(session) => Some(Self { slot, pid, session }),
+            Err(_) => {
+                eprintln!("quarantined malformed runner {slot:?}");
+                None
+            }
         };
-        peer.verify()?;
-        Ok(peer)
+        Ok((slot, spare))
     }
     fn activate(mut self, journal: &Journal) -> io::Result<()> {
-        self.verify()?;
+        Self::verify(self.slot, self.pid)?;
         let lease = Lease {
             scope: Scope {
                 org: OrganizationId::generate(),
@@ -213,16 +215,15 @@ pub fn run(recover_only: bool) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let until = Instant::now() + Duration::from_secs(12);
     let mut pool = Vec::with_capacity(2);
-    while pool.len() < 2 {
+    let mut seen = Vec::with_capacity(2);
+    while seen.len() < 2 {
         require(Instant::now() < until, "runner pool startup timeout")?;
         match listener.accept() {
             Ok((socket, _)) => {
-                let spare = Spare::accept(socket, until)?;
-                require(
-                    !pool.iter().any(|p: &Spare| p.slot == spare.slot),
-                    "duplicate runner",
-                )?;
-                pool.push(spare);
+                let (slot, spare) = Spare::accept(socket, until)?;
+                require(!seen.contains(&slot), "duplicate runner")?;
+                seen.push(slot);
+                pool.extend(spare);
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(5))
@@ -232,6 +233,7 @@ pub fn run(recover_only: bool) -> io::Result<()> {
     }
     drop(listener);
     fs::remove_file(SOCKET)?;
+    require(!pool.is_empty(), "no healthy runner")?;
     pool.sort_by_key(|p| p.slot == Slot::B);
     for runner in pool {
         runner.activate(&journal)?;

@@ -1,5 +1,8 @@
 """Destructive fault tests are confined to the fixed units on a fresh CI VM."""
+import json
 import os
+import signal
+import select
 from pathlib import Path
 import shutil
 import subprocess
@@ -80,6 +83,9 @@ def install():
     run("apparmor_parser", "-a", "deploy/systemd/orion-fixture.apparmor")
     require("orion-fixture (enforce)" in Path("/sys/kernel/security/apparmor/profiles").read_text().splitlines(),
             "AppArmor enforcement required")
+    directory = SYSTEM / (SLOTS[0] + ".d")
+    directory.mkdir()
+    (directory / "test.conf").write_text("[Service]\nEnvironmentFile=/run/orion-test/fault\n")
     ctl("daemon-reload")
 
 
@@ -92,20 +98,154 @@ def clean():
         not (CGROUP / unit).exists() for unit in UNITS)
 
 
-def cycle():
+def start(fault=""):
+    require(clean(), "dirty host before start")
+    ctl("reset-failed", *UNITS, check=False)
+    (ROOT / "fault").write_text(f"ORION_FAULT={fault}\n")
     ctl("start", NODE)
+
+
+def finish():
     wait(inactive, "node shutdown")
+    wait(clean, "leaked runtime or cgroup", 4)
+
+
+def events(unit):
+    return run("journalctl", "-u", unit, "-o", "cat", "-n", "15", "--no-pager")
+
+
+def barrier(name):
+    unit = SLOTS[0]
+    invocation = prop(unit, "InvocationID")
+    require(len(invocation) == 32, "missing runner invocation")
+    wait(lambda: "qualification barrier " + name in run(
+        "journalctl", "_SYSTEMD_INVOCATION_ID=" + invocation, "-o", "cat",
+        "--no-pager", check=False), f"expected {name} barrier", 8)
+
+
+def success():
+    finish()
     for unit in UNITS:
         require(prop(unit, "Result") == "success", f"failed unit {unit}")
-    wait(clean, "leaked runtime or cgroup", 4)
     require(not JOURNAL.exists(), "leaked journal")
-    print("Two isolated one-use lifetimes passed, empty journal and cgroups", flush=True)
+
+
+def cycle():
+    start()
+    success()
+
+
+def ns(pid):
+    return {name: os.readlink(f"/proc/{pid}/ns/{name}")
+            for name in ("pid", "net", "mnt", "ipc")}
+
+
+def watch(pids):
+    owned = [ns(pid) for pid in pids]
+    for space in owned:
+        require(all(space[k] != v for k, v in ns(1).items()), "host namespace shared")
+    fds = [os.pidfd_open(pid) for pid in pids]
+
+    def released():
+        for fd in fds:
+            require(select.select([fd], [], [], 0)[0], "process survived")
+            os.close(fd)
+        visible = set(run("lsns", "-n", "-o", "NS").split())
+        for space in owned:
+            require(all(s.split("[")[1][:-1] not in visible for s in space.values()),
+                    "namespace or mount survived")
+        require(not any("orion-test/root" in line for line in
+                        Path("/proc/1/mountinfo").read_text().splitlines()), "host mount leak")
+
+    return released
+
+
+def read_values(file):
+    return {k: int(v) for line in (CGROUP / SLOTS[0] / file).read_text().splitlines()
+            for k, v in [line.split()]}
+
+
+def resource_limits():
+    start("resources")
+    barrier("resources")
+    require(read_values("cpu.stat")["nr_throttled"] > 0, "no CPU throttling")
+    require(read_values("pids.events")["max"] > 0, "no task throttling")
+    pids = [int(prop(unit, "MainPID")) for unit in SLOTS]
+    released = watch(pids)
+    require(all(ns(pids[0])[k] != ns(pids[1])[k] for k in ns(pids[0])),
+            "slots share namespaces")
+    success()
+    released()
+    print("PASS distinct namespaces, CPU throttling, pids, FD exhaustion and full scratch disk")
+    start("memory")
+    wait(lambda: prop(SLOTS[0], "Result") == "oom-kill", "memory cap not enforced", 6)
+    ctl("stop", *UNITS)
+    finish()
+    print("PASS memory enforcement and failed slot cleanup")
+
+
+def crash(fault, action):
+    start(fault)
+    barrier(fault)
+    record = json.loads(JOURNAL.read_text())
+    pid = record["process"]["pid"]
+    require(record["version"] == 2 and record["slot"] == "A", "wrong ownership")
+    group = CGROUP / SLOTS[0]
+    members = list(map(int, (group / "cgroup.procs").read_text().split()))
+    require(pid in members, "wrong activation owner")
+    if fault == "exec":
+        require(len(members) >= 2, "missing descendant")
+    released = watch(members)
+    if action == "kill-node":
+        ctl("kill", "--signal=KILL", NODE)
+    elif action == "kill-runner":
+        ctl("kill", "--signal=KILL", SLOTS[0])
+    elif action == "stop":
+        ctl("stop", NODE)
+    elif action == "expiry":
+        node = os.pidfd_open(int(prop(NODE, "MainPID")))
+        try:
+            signal.pidfd_send_signal(node, signal.SIGSTOP)
+            wait(lambda: not group.exists(), "watchdog failed", 4)
+            require(prop(SLOTS[0], "ExecMainStatus") == "124", "wrong hard stop")
+        finally:
+            signal.pidfd_send_signal(node, signal.SIGCONT)
+            os.close(node)
+    else:
+        raise ValueError(action)
+    finish()
+    released()
+    require(JOURNAL.exists(), "ownership lost during failure")
+    cycle()
+    print(f"PASS {action} during {fault}, process and namespace cleanup, restart recovery")
+
+
+def malformed():
+    start("bad-reply")
+    finish()
+    require(prop(NODE, "Result") == "success" and prop(SLOTS[0], "Result") != "success",
+            "hostile runner not quarantined")
+    log = events(NODE)
+    require("quarantined malformed runner A" in log and "isolated slot B completed" in log,
+            "healthy slot unavailable")
+    require(not JOURNAL.exists(), "bad reply leaked ownership")
+    print("PASS oversized runner reply quarantined, healthy slot served")
 
 
 def main():
     install()
     try:
+        for _ in range(10):
+            cycle()
+        print("PASS 20 isolated activations with zero residual cgroups, sockets or records")
+        resource_limits()
+        malformed()
+        crash("activation", "kill-runner")
+        crash("activation", "kill-node")
+        crash("exec", "stop")
+        crash("exec", "expiry")
         cycle()
+        print("PASS post-failure activation")
     finally:
         ctl("stop", *UNITS, check=False)
         for unit in UNITS:

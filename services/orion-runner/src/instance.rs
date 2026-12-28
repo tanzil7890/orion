@@ -114,9 +114,17 @@ pub(crate) fn serve(socket: UnixStream, isolated: bool) -> io::Result<()> {
                 watchdog
                     .try_send(expires)
                     .map_err(|_| ErrorKind::BrokenPipe)?;
+                #[cfg(feature = "qualification")]
+                if isolated {
+                    crate::qualification::activating();
+                }
                 backend.create(ctx(lease)).map(|_| Outcome::Accepted)
             }
             Command::Exec { lease, fixture } => {
+                #[cfg(feature = "qualification")]
+                if isolated {
+                    crate::qualification::executing()?;
+                }
                 let method = match fixture {
                     Fixture::Read => "read",
                     Fixture::Increment => "increment",

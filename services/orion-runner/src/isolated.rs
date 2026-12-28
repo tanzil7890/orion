@@ -84,6 +84,8 @@ fn verify() -> io::Result<()> {
 
 pub fn start() -> io::Result<()> {
     verify()?;
+    #[cfg(feature = "qualification")]
+    crate::qualification::before_connect()?;
     // Only the node can modify this directory. The service binds it read-only.
     let dir = fs::symlink_metadata("/control")?;
     require(
@@ -107,5 +109,7 @@ pub fn start() -> io::Result<()> {
         std::thread::sleep(Duration::from_millis(10));
     }
     let socket = UnixStream::connect(SOCKET)?;
+    #[cfg(feature = "qualification")]
+    crate::qualification::connected(&socket)?;
     crate::instance::serve(socket, true)
 }

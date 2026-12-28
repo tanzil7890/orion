@@ -46,6 +46,8 @@ jobs:
         run: |
           cargo build --locked -p orion-node -p orion-runner --features dev-fake
           python3 tests/integration/node-runner/runner_test.py
+      - name: Compile debug-only failure probes
+        run: cargo build --locked -p orion-runner --features qualification
       - name: Exercise isolated fixture slots on a disposable host
         if: runner.environment == 'github-hosted'
         run: sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/security/runner-isolation/qualify.py
