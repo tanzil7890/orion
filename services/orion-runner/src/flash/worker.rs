@@ -49,11 +49,22 @@ pub fn run() -> io::Result<()> {
     if !ready.is_ok_and(|o| o.stdout == b"0") || runtime.terminate(c).is_err() {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    let stream = UnixStream::connect("/control/control.sock")?;
-    // Peer PID may be invisible across the private PID namespace.
-    if rustix::net::sockopt::socket_peercred(&stream)?.uid.as_raw() != NODE_UID {
+    // PID 1 in the service namespace cannot resolve the parent PID. As in
+    // the fixture, only the node owns this read-only directory and socket.
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let dir = std::fs::symlink_metadata("/control")?;
+    let socket = std::fs::symlink_metadata("/control/control.sock")?;
+    if !dir.is_dir()
+        || dir.uid() != NODE_UID
+        || dir.mode() & 0o777 != 0o750
+        || !socket.file_type().is_socket()
+        || socket.uid() != NODE_UID
+        || socket.gid() != NODE_UID
+        || socket.mode() & 0o777 != 0o660
+    {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
+    let stream = UnixStream::connect("/control/control.sock")?;
     let abort = stream.try_clone()?;
     runtime.cancelled = Some(Arc::new(move || !idle(&abort)));
     let mut channel = Channel::new(stream, Instant::now() + Duration::from_secs(2));

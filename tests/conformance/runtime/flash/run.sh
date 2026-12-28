@@ -61,11 +61,24 @@ if [[ "${1:-}" == --measure ]]; then
   {
     uname -srm
     grep -m1 'model name' /proc/cpuinfo
+    grep -m1 '^microcode' /proc/cpuinfo || echo 'microcode unavailable'
+    lscpu | grep -E '^(CPU\(s\)|Thread|Socket|NUMA|Hypervisor)'
+    systemd-detect-virt || true
+    findmnt -n -o SOURCE,FSTYPE /
+    findmnt -n -o SOURCE,FSTYPE /run
+    stat -c 'guest bytes %s' target/flash/guest/target/x86_64-unknown-none/release/orion-flash-guest
+    echo "source $GITHUB_SHA runner ${ImageOS:-unspecified} ${ImageVersion:-unspecified}"
+    sha256sum "$probe"
     grep 'MemTotal' /proc/meminfo
     cat third_party/checksums/flash.sha256
     qualify orion-flash-bench.service -p SupplementaryGroups=kvm \
       -p BindPaths=/dev/kvm -p 'DeviceAllow=/dev/kvm rw'
   } | tee target/flash/measurements.log
   sudo -n rm "$root/image"
+  for _ in {1..50}; do
+    test -d /sys/fs/cgroup/system.slice/orion-flash-bench.service || break
+    sleep .05
+  done
+  test ! -e /sys/fs/cgroup/system.slice/orion-flash-bench.service
   python3 tools/benchmark/flash.py target/flash/measurements.log
 fi

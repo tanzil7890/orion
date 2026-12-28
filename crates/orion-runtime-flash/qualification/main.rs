@@ -29,7 +29,7 @@ fn qualify() -> Result<(), Failure> {
     }
     if std::env::args().nth(1).as_deref() == Some("runner") {
         return worker::run().map_err(|e| {
-            eprintln!("Worker stopped {:?}", e.kind());
+            eprintln!("Worker stopped {:?} errno {:?}", e.kind(), e.raw_os_error());
             Failure::Call
         });
     }

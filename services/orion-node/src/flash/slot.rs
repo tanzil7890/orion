@@ -5,11 +5,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[track_caller]
 fn require(test: bool) -> io::Result<()> {
     if test {
         Ok(())
     } else {
-        Err(io::ErrorKind::PermissionDenied.into())
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "runner profile check {}",
+                std::panic::Location::caller().line()
+            ),
+        ))
     }
 }
 /// A runner may only introduce itself from its assigned private service.

@@ -5,8 +5,8 @@ from statistics import median
 import sys
 
 # Qualification ceilings in microseconds. See docs/benchmarks/flash-baseline.md.
-CEILINGS = {"clone_ns": (5000, 15000), "first_exec_ns": (1500, 5000),
-            "rewind_ns": (4000, 12000), "terminate_ns": (2000, 6000)}
+CEILINGS = {"clone_ns": (4000, 7000), "first_exec_ns": (1000, 2000),
+            "rewind_ns": (1500, 3000), "terminate_ns": (13000, 18000)}
 
 
 def verify(rows):

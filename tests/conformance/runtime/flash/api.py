@@ -133,8 +133,10 @@ def tests():
     ctl("start", API)
     wait(lambda: request("/health/live")[0]["mode"] == "flash")
     request("/health/ready", status=503)
+    start = time.monotonic_ns()
     ctl("start", A)
     ready(1)
+    print("ORION_COLD_SERVICE_NS", time.monotonic_ns() - start)
     for cap in ["process", "filesystem", "raw_tcp", "durable_checkpoint", "pty", "network_proxy"]:
         request(BOXES, dict(SPEC, required_capabilities=[cap]), 422, key=secrets.token_hex(16))
     request(BOXES, dict(SPEC, image_or_template_ref="dev.v1"), 422, key=secrets.token_hex(16))
@@ -197,11 +199,18 @@ def tests():
     delete(a)
     ready(2)
     print("PASS HTTP trap, infinite loop interruption, in-flight cancellation and fresh capacity")
+    timings = []
     for _ in range(12):
+        start = time.monotonic_ns()
         a = create()
-        assert execute(a, "read")["stdout"] == "0"
+        created = time.monotonic_ns()
+        assert execute(a, "echo", "ok")["stdout"] == "ok"
+        first = time.monotonic_ns()
         delete(a)
+        deleted = time.monotonic_ns()
         ready(2)
+        timings.append([created-start, first-start, deleted-first, time.monotonic_ns()-deleted])
+    print("ORION_LOCAL_NS", json.dumps(timings))
     log = run("journalctl", "-u", API, "-o", "cat", "--no-pager")
     assert TOKEN not in log and "hello Orion" not in log
     samples = sorted(int(v.split()[-1]) for v in log.splitlines() if v.startswith("ORION_ACQUIRE_NS "))
@@ -215,6 +224,8 @@ if __name__ == "__main__":
     try:
         tests()
     except Exception:
+        journal = run("journalctl", "-u", API, "-o", "cat", "--no-pager", check=False)
+        print([v for v in journal.splitlines() if v.startswith("Flash rejected")][-3:])
         for unit in [A, B, API]:
             logs = run("journalctl", "-u", unit, "-o", "cat", "-n", "10", "--no-pager", check=False)
             print(logs.replace(TOKEN, "[redacted]"))

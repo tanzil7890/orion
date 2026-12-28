@@ -14,6 +14,10 @@ fn distribution(mut ns: Vec<u64>) -> Value {
 fn ns(start: Instant) -> u64 {
     start.elapsed().as_nanos() as u64
 }
+fn process_ns() -> u64 {
+    let t = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
+}
 fn usage() -> (usize, u64) {
     let status = fs::read_to_string("/proc/self/status").unwrap();
     let rss = status
@@ -68,6 +72,7 @@ pub fn run() -> Result<()> {
         let mut first = Vec::with_capacity(N);
         let mut restore = Vec::with_capacity(N);
         let mut terminate = Vec::with_capacity(N);
+        let mut cpu = Vec::with_capacity(N);
         for _ in 0..N {
             let c = Context {
                 deadline: 1010,
@@ -91,9 +96,11 @@ pub fn run() -> Result<()> {
                 assert!(nonces.insert(<[u8; 16]>::try_from(&id[..16]).unwrap()));
                 assert!(samples.insert(<[u8; 16]>::try_from(&id[16..]).unwrap()));
             }
+            let cpu_start = process_ns();
             let t = Instant::now();
             b.terminate(c)?;
             terminate.push(ns(t));
+            cpu.push(process_ns().saturating_sub(cpu_start));
             assert_eq!(b.inspect(c), Err(Code::NotFound));
         }
         let (open, current) = usage();
@@ -101,7 +108,7 @@ pub fn run() -> Result<()> {
             "ORION_BATCH {}",
             json!({"batch":batch,"n":N,"clone_ns":distribution(clone),
             "first_exec_ns":distribution(first),"rewind_ns":distribution(restore),
-            "terminate_ns":distribution(terminate),"fds":[fds,open],"rss_kib":[rss,current]})
+            "terminate_ns":distribution(terminate),"terminate_cpu_ns":distribution(cpu),"fds":[fds,open],"rss_kib":[rss,current]})
         );
         assert_eq!(open, fds);
         assert!(current <= rss + 16384);

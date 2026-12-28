@@ -45,14 +45,15 @@ impl Pool {
         let spares = pool.spares.clone();
         thread::Builder::new().spawn(move || {
             for stream in listener.incoming().flatten() {
-                if let Ok(slot) = Spare::accept(stream) {
-                    let Ok(mut slots) = spares.lock() else { break };
-                    slots.retain(|s| idle(&s.stream));
-                    if slots.len() < 2 {
-                        slots.push(slot)
+                match Spare::accept(stream) {
+                    Ok(slot) => {
+                        let Ok(mut slots) = spares.lock() else { break };
+                        slots.retain(|s| idle(&s.stream));
+                        if slots.len() < 2 {
+                            slots.push(slot)
+                        }
                     }
-                } else {
-                    eprintln!("Flash rejected runner admission");
+                    Err(e) => eprintln!("Flash rejected runner admission {e}"),
                 }
             }
         })?;
