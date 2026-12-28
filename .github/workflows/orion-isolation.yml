@@ -66,6 +66,25 @@ jobs:
           python3 -u tests/conformance/runtime/flash/build.py
       - name: Verify refusal, two stateful calls, rewind and teardown
         run: bash tests/conformance/runtime/flash/run.sh
+      - name: Install the pinned repository audit tools
+        run: bash tools/ci/setup.sh
+      - name: Audit the locked Flash host and guest separately
+        env:
+          RUSTUP_TOOLCHAIN: 1.95.0
+        run: |
+          set -euo pipefail
+          for role in guest host; do
+            platform=x86_64-unknown-none
+            if [[ "$role" = host ]]; then platform=x86_64-unknown-linux-gnu; fi
+            work="$PWD/target/flash/$role"
+            if ! cargo deny --manifest-path "$work/Cargo.toml" --locked --target "$platform" \
+                 check --hide-inclusion-graph >"$work/audit.log" 2>&1; then
+              grep -Eo 'RUSTSEC-[0-9-]+|error\[[a-z-]+\]' "$work/audit.log" || true
+              tail -n 1 "$work/audit.log"
+              exit 1
+            fi
+            echo "PASS $role advisory, source, license and dependency policy"
+          done
       - name: Confirm the original development path still works
         run: |
           cargo build --locked -p orion-node -p orion-runner --features dev-fake

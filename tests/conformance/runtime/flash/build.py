@@ -96,12 +96,13 @@ def stage(role, cache):
 name = "orion-flash-{role}"
 version = "0.1.0"
 edition = "2024"
+publish = false
 [workspace]
 [dependencies]
 {alias} = {{package="{name}",version="={PIN['version']}",default-features=false,features=["{spec['feature']}"]}}
 """
     if role == "host":
-        manifest += 'orion-runtime-flash = { path = ' + json.dumps(str(ADAPTER)) + ' }\n'
+        manifest += 'orion-runtime-flash = { version = "=0.1.0-dev", path = ' + json.dumps(str(ADAPTER)) + ' }\n'
     (work / "Cargo.toml").write_text(manifest)
     (work / "Cargo.lock").write_text(lock)
     # Metadata resolution runs no dependency build scripts. Verify the entire
@@ -126,12 +127,19 @@ def main():
     args = parser.parse_args()
     guest = stage("guest", args.cache)
     host = stage("host", args.cache)
+    # Panic locations can embed the builder's absolute paths in the ELF.
+    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    flags = (f"{RUSTFLAGS} --remap-path-prefix={home}=/cargo"
+             f" --remap-path-prefix={guest}=/guest")
     cargo(guest, "build", "--frozen", "--release", "--target", TARGET,
-          CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS=RUSTFLAGS)
+          CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS=flags)
     image = guest / "target" / TARGET / "release/orion-flash-guest"
     data = image.read_bytes()
     require(data[:4] == b"\x7fELF" and len(data) < 2 ** 20, "unexpected guest image")
-    print("Guest SHA-256", hashlib.sha256(data).hexdigest())
+    digest = hashlib.sha256(data).hexdigest()
+    print("Guest SHA-256", digest)
+    expected = (ROOT / "third_party/checksums/flash.sha256").read_text().splitlines()
+    require(f"{digest}  guest/orion-flash-guest" in expected, "unexpected guest digest")
     cargo(host, "build", "--frozen", ORION_GUEST=str(image), ORION_SDK_VERSION=PIN["version"])
     print("PASS compiled pinned KVM adapter with embedded fixed guest")
 
