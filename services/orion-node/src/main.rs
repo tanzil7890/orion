@@ -1,4 +1,6 @@
 //! Explicit development harness and fail-closed hardware admission probe.
+#[cfg(all(feature = "dev-fake", not(debug_assertions)))]
+compile_error!("Development supervisor is unavailable in production builds");
 mod host;
 #[cfg(all(target_os = "linux", feature = "dev-fake"))]
 mod supervisor;

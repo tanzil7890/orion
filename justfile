@@ -56,3 +56,6 @@ test-contract:
 runner-smoke:
     cargo build --locked -p orion-node -p orion-runner --features dev-fake
     target/debug/orion-node dev-smoke
+
+test-runner: runner-smoke
+    python3 tests/integration/node-runner/runner_test.py
