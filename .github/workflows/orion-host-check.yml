@@ -1,0 +1,173 @@
+name: Orion host check
+
+# No PRs, checkout, external actions, credentials, guest inputs or persistent hosts.
+on:
+  push:
+    branches: [work/orion-host-check]
+    paths: [.github/workflows/orion-host-check.yml]
+
+permissions: {}
+
+jobs:
+  smoke:
+    if: github.repository == 'tanzil7890/orion'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Identify host capabilities
+        run: |
+          set -euo pipefail
+          uname -srm
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          stat -c 'KVM %A %U %G' /dev/kvm
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          cat /sys/fs/cgroup/cgroup.controllers
+          getent group kvm > /dev/null
+      - name: Install the Linux distribution test tools
+        run: |
+          set -euo pipefail
+          sudo -n apt-get -q update
+          sudo -n apt-get -q install --no-install-recommends -y qemu-system-x86 seabios binutils
+          qemu-system-x86_64 --version
+      - name: Run a fixed boot sector in a delegated cgroup and verify teardown
+        shell: bash
+        run: |
+          set -euo pipefail
+          unit="orion-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.service"
+          # The service has a distinct unprivileged identity and no external network.
+          # Only this temporary service receives membership of the KVM device group.
+          sudo -n systemd-run --unit="$unit" --quiet --wait --pipe --collect \
+            --uid=nobody --gid=nogroup --service-type=exec \
+            -p SupplementaryGroups=kvm -p NoNewPrivileges=yes -p CapabilityBoundingSet= \
+            -p PrivateNetwork=yes -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict \
+            -p RuntimeMaxSec=45s -p LimitCORE=0 -p KillMode=control-group \
+            -p CPUQuota=100% -p MemoryMax=512M -p TasksMax=64 \
+            -p 'Delegate=cpu memory pids io' \
+            /usr/bin/python3 -I -u - "$unit" <<'PY'
+          import errno
+          import fcntl
+          import os
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          from pathlib import Path
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def field(path, name):
+              return int(dict(line.split() for line in path.read_text().splitlines())[name])
+
+          require(os.geteuid() != 0, "Refusing to run as root")
+          with open("/dev/kvm", "rb+", buffering=0) as device:
+              api = fcntl.ioctl(device, 0xAE00)  # KVM_GET_API_VERSION on x86-64
+              require(api == 12, "Unexpected KVM API")
+          print(f"KVM API {api} opened as uid={os.geteuid()}")
+
+          # Require precisely this delegated service. Never write global controls.
+          relative = Path("system.slice", sys.argv[1])
+          require(Path("/proc/self/cgroup").read_text().strip() == f"0::/{relative}",
+                  "Unexpected control group")
+          root = Path("/sys/fs/cgroup") / relative
+          controllers = {"cpu", "memory", "pids", "io"}
+          require(controllers <= set((root / "cgroup.controllers").read_text().split()),
+                  "Delegation incomplete")
+          leaf = root / "probe"
+          leaf.mkdir()
+          (leaf / "cgroup.procs").write_text(str(os.getpid()))
+          (root / "cgroup.subtree_control").write_text("+cpu +memory +pids +io")
+          limits = {"cpu.max": "50000 100000", "memory.max": str(256 * 1024**2),
+                    "pids.max": "32", "io.weight": "default 50"}
+          for name, value in limits.items():
+              control = leaf / name
+              control.write_text(value)
+              actual = control.read_text().splitlines()[0]
+              require(actual == value, f"{name} expected {value}, got {actual}")
+              print(name, actual)
+
+          # One negative check. The only task in the leaf is this test driver.
+          events = leaf / "pids.events"
+          before = field(events, "max")
+          (leaf / "pids.max").write_text("1")
+          try:
+              subprocess.run(["/usr/bin/true"], check=True)
+              raise SystemExit("Task limit did not prevent process creation")
+          except OSError as exc:
+              require(exc.errno == errno.EAGAIN and field(events, "max") > before,
+                      "Task rejection was not accounted by this cgroup")
+          finally:
+              (leaf / "pids.max").write_text(limits["pids.max"])
+          print("Task creation rejected at the configured limit")
+
+          stat = leaf / "cpu.stat"
+          before = field(stat, "nr_throttled")
+          end = time.monotonic() + 0.45
+          while time.monotonic() < end:
+              pass
+          require(field(stat, "nr_throttled") > before, "No CPU throttling observed")
+          print("CPU throttling observed")
+
+          # A 512-byte x86 test fixture writes a known marker through the
+          # debug console and exits. No host filesystem or NIC is attached.
+          source = r"""
+          .code16
+          .global _start
+          _start:
+              xorw %ax, %ax
+              movw %ax, %ds
+              cld
+              movw $marker, %si
+          emit:
+              lodsb
+              testb %al, %al
+              jz done
+              outb %al, $0xe9
+              jmp emit
+          done:
+              movb $42, %al
+              outb %al, $0xf4
+              hlt
+          marker:
+              .asciz "ORION_KVM_OK"
+          .org 510
+          .word 0xaa55
+          """
+          with tempfile.TemporaryDirectory() as tmp:
+              os.chdir(tmp)
+              subprocess.run(["/usr/bin/as", "--32", "-o", "boot.o", "-"],
+                             input=source, text=True, check=True)
+              subprocess.run(["/usr/bin/ld", "-m", "elf_i386", "-Ttext", "0x7c00",
+                              "--oformat", "binary", "-o", "boot.img", "boot.o"], check=True)
+              disk = Path("boot.img")
+              require(disk.stat().st_size == 512, "Unexpected boot sector size")
+              with disk.open("ab") as image:
+                  image.truncate(1024**2)
+              result = subprocess.run([
+                  "/usr/bin/qemu-system-x86_64", "-accel", "kvm", "-machine", "pc",
+                  "-cpu", "host", "-smp", "1", "-m", "64M", "-nodefaults",
+                  "-display", "none", "-serial", "none", "-monitor", "none",
+                  "-no-reboot", "-nic", "none", "-debugcon", "stdio",
+                  "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+                  "-drive", "file=boot.img,format=raw,if=ide,index=0", "-boot", "c"
+              ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=15)
+              require(result.stdout == b"ORION_KVM_OK" and result.returncode == 85,
+                      f"Guest marker or exit code mismatch (status {result.returncode})")
+              print("ORION_KVM_OK | guest exit 85 | KVM only | 1 vCPU | 64 MiB")
+              os.chdir("/")
+          require((leaf / "cgroup.procs").read_text().split() == [str(os.getpid())],
+                  "Unexpected process left in the test group")
+          print("Peak cgroup memory in bytes:", (leaf / "memory.peak").read_text().strip())
+          PY
+          for i in {1..50}; do
+            if ! test -e "/sys/fs/cgroup/system.slice/$unit"; then
+              echo "Verified transient cgroup removal"
+              echo 'Passed KVM guest execution, cgroup v2 controls, CPU throttling, task rejection and cleanup.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 0.1
+          done
+          echo "Transient cgroup still exists" >&2
+          exit 1
