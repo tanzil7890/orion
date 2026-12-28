@@ -23,3 +23,14 @@ build reports a version and cannot start a server. There is no public service.
 
 See the [decisions](docs/adr/), [API](docs/development/local-api.md)
 and [status](docs/development/implementation-status.md).
+
+## Linux process harness
+
+A separate development command starts `orion-node` and disposable
+`orion-runner` processes. The node keeps one empty spare and gives each
+activation a dedicated process. A private journal records the lease and
+process identity before dispatch. The runner clears ambient configuration,
+limits open descriptors and file output, and enforces the lease deadline.
+The control API still uses the in-process model. Joining these paths for
+untrusted workloads requires [host isolation](docs/security/node-hardening.md).
+See the [protocol](docs/architecture/node-runner.md).

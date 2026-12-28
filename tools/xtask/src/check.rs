@@ -2,6 +2,7 @@ use super::run;
 pub fn all() -> Result<(), String> {
     run("just", &["verify-generated"])?;
     run("python3", &["tools/ci/names.py"])?;
+    run("python3", &["tools/ci/plan_check.py"])?;
     run("cargo", &["fmt", "--all", "--", "--check"])?;
     run(
         "cargo",

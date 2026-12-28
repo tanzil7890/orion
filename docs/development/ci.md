@@ -11,3 +11,10 @@ From a clean checkout `just release-check` builds a version-only release
 binary and writes target/development.json. Treat checksums as development
 evidence only. The qualification target is x86_64-unknown-linux-gnu.
 Require the checks and owner review in repository settings before a release.
+
+CI also runs `just test-runner` on an unprivileged Linux runner and
+`just production-check` to guard debug-only dependencies. The first API
+introduction has no previous schema on main. Later comparisons use the base
+commit. A deliberate deletion and a stale generated fixture must be rejected.
+The handbook progress checker compares the work list and handoff sections
+across the two filenames.

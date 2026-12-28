@@ -9,7 +9,19 @@
 
 ---
 
-See [current evidence](docs/development/implementation-status.md) and section 37.9 for progress.
+## Current implementation
+
+| Milestone | State | Evidence |
+| --- | --- | --- |
+| 0 · Foundation | Development checks pass. Repository protection and owner decisions remain open | Rust workspace, CI, dependency scans and unsigned manifest |
+| 1 · Modeled lifecycle | Verified in development | Authenticated loopback API, retry safety, state transitions and conformance |
+| 2 · Linux node and runner | In progress | Protocol and disposable process tests pass. Real host isolation remains blocked |
+| 3–15 · Hardware runtime through general availability | Pending | No production backend or measured performance claim |
+
+The [implementation tracker](docs/development/implementation-status.md) lists
+repeatable checks. Section 32 marks work packages. Section 37.9 records
+the next gate. The original empty-project setup below is historical guidance.
+For this checkout, start with [local development](docs/development/local-development.md).
 
 ## 0. How to Use This Document
 
@@ -2780,6 +2792,8 @@ are all present.
 
 ## Milestone 0 — Repository Foundation and Guardrails
 
+**Progress** · Bootstrap, local checks, governance files, CI and the development manifest are implemented. Protected main and license selection remain open.
+
 ### Goal
 
 Create a reproducible Rust monorepo with architecture governance, generated-code discipline, baseline telemetry, and CI. No real guest execution yet.
@@ -2862,6 +2876,8 @@ docs/development/local-development.md
 ---
 
 ## Milestone 1 — Domain, State Machines, API Contracts, and Fake Runtime
+
+**Progress** · The modeled lifecycle is working. Run `just check` and `just production-check`. V1 is a local development contract.
 
 ### Goal
 
@@ -2956,6 +2972,8 @@ Because no external production users exist, schema corrections are allowed only 
 ---
 
 ## Milestone 2 — Node/Runner Boundary and Host Isolation Skeleton
+
+**Progress** · The standalone process harness runs fixtures on Linux. Hardware admission remains disabled. See [remaining host tests](docs/security/node-hardening.md).
 
 ### Goal
 
@@ -4213,7 +4231,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 7. **OpenAPI/protobuf v1 seed** — generation and breaking checks.
 - [x] 8. **In-memory control API vertical slice** — create/get/delete through fake runtime.
 - [x] 9. **Idempotency and optimistic concurrency** — contract tests.
-- [ ] 10. **Node-runner protocol framing** — malformed-input tests.
+- [x] 10. **Node-runner protocol framing** — malformed-input tests.
 - [ ] 11. **Runner pool and process isolation** — fake runtime only.
 - [ ] 12. **Cgroup/namespace/fencing lifecycle** — cleanup stress.
 - [ ] 13. **Pinned Orion Flash dependency and self-test** — no user code yet.
@@ -4823,6 +4841,9 @@ not mark a production gate as passed.
 - [x] Reproducible Rust build, local commands, CI, dependency policy and development checksums.
 - [x] Typed resources, pure lifecycle transitions and deterministic runtime conformance.
 - [x] Generated v1 inputs, authenticated local API, scoped pagination, idempotency and concurrency tests.
+- [x] Bounded protocol, peer identity, message correlation and stale-command checks.
+- [x] Linux fixture processes, watchdog, recovery journal, crash and repeated teardown tests.
+- [ ] Packages 11–12 remain open for full host isolation, resource accounting and cleanup under enforced quotas.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] Real guest execution, durable storage, production isolation and performance qualification.
 

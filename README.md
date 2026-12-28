@@ -26,3 +26,10 @@ client example. The model cannot execute user code and loses state on exit.
 - [API contract](api/openapi/orion-control-v1.yaml)
 - [Engineering handbook](ORION_BRANDED_IMPLEMENTATION_PLAN.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
+
+## Linux runner development
+
+On a non-root Linux account with local Unix socket support, `just test-runner`
+starts disposable fixture processes and verifies cleanup. This is separate
+from the HTTP model. The [host checklist](docs/security/node-hardening.md)
+describes the remaining isolation work. Hardware-backed execution is disabled.
