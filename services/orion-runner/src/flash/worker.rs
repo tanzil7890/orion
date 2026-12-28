@@ -40,6 +40,19 @@ fn until(ms: u64) -> Instant {
     Instant::now() + Duration::from_millis(ms.saturating_sub(monotonic_ms()))
 }
 pub fn run() -> io::Result<()> {
+    let label = std::fs::read_to_string("/proc/self/attr/current")?;
+    if std::process::id() != 1
+        || !matches!(rustix::process::geteuid().as_raw(), 60971 | 60972)
+        || !matches!(
+            label.trim(),
+            "orion-flash (enforce)" | "orion-flash//&unconfined (enforce)"
+        )
+        || std::net::TcpListener::bind("127.0.0.1:0").is_ok()
+        || std::net::UdpSocket::bind("127.0.0.1:0").is_ok()
+        || std::fs::File::open("/run/orion-flash-config/identity").is_ok()
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let mut runtime = Flash::load().map_err(|_| io::ErrorKind::Unsupported)?;
     // Never advertise a slot before the real clone and vCPU call have succeeded.
     let c = orion_testkit::runtime_conformance::context();

@@ -60,7 +60,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Read public source identity using the job's read-only token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api /repositories/883829350 > "$RUNNER_TEMP/orion-source.json"
       - name: Resolve and verify the pinned Flash dependencies
+        env:
+          ORION_SOURCE_RECORD: ${{ runner.temp }}/orion-source.json
         run: |
           rustup toolchain install 1.95.0 --profile minimal --target x86_64-unknown-none
           python3 -u tests/conformance/runtime/flash/build.py --resolve-only

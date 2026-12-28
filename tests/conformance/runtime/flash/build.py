@@ -42,7 +42,8 @@ def artifact(role, cache):
                     if hashlib.sha256(p.read_bytes()).hexdigest() == spec["archive"]), None)
         require(raw is not None, f"missing verified {role} archive")
     else:
-        source = json.loads(download(PIN["source"]))
+        record = os.environ.get("ORION_SOURCE_RECORD")
+        source = json.loads(Path(record).read_bytes() if record else download(PIN["source"]))
         require(str(source["id"]) == PIN["source"].split("/")[-1], "source identity")
         require(re.fullmatch("[a-z0-9-]+", source["name"]), "invalid package prefix")
         name = f"{source['name']}-{spec['suffix']}"
