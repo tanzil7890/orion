@@ -1,68 +1,110 @@
-# Orion Flash qualification
+# Orion Flash function runtime
 
-Only the checked-in echo guest is supported by the probe. The Linux service
-embeds this guest at build time. It has no guest upload, arbitrary code,
-process, filesystem, browser, network, token, external service or shell API.
-The original local HTTP service only offers the modeled lifecycle.
+Flash runs a fixed Rust guest in an x86-64 KVM sandbox. An authenticated
+loopback API creates instances from a tenant-empty template and preserves
+state until rewind or disposal. No arbitrary code, shell, file, network,
+secret, browser or durable snapshot operation is registered. The default
+development server still uses the original lifecycle model.
 
-## Build and run
+## Reproduce the qualification
 
-1. From a clean checkout review [ADR 0009](../adr/0009-flash-version-pinning.md)
-   and [the release pin](../../third_party/upstreams.lock). The public source
-   record resolves the upstream repository and the SDK package prefix. The
-   release is 0.20.0, declared Apache-2.0. Keep all upstream attribution.
-2. Run `cargo test --locked -p orion-runtime-flash` to check framing and version
-   rejection without requiring a hypervisor. Use `just production-check` to
-   verify that the probe stays out of the control and node dependency graphs.
-3. On Linux x86-64 install the separate probe toolchain with
+1. Run `just check`, `just production-check` and `cargo test --locked -p orion-protocol`.
+   Read [ADR 0009](../adr/0009-flash-version-pinning.md) and
+   [ADR 0010](../adr/0010-flash-qualification.md). The native SDK remains
+   outside the default control and node build graphs.
+2. Check [the release pin](../../third_party/upstreams.lock) and
+   [digests](../../third_party/checksums/flash.sha256). The approved upstream
+   release is 0.20.0 under Apache-2.0. The build consumes original Cargo
+   archives, preserves attribution and verifies the repository identity,
+   license, revision, both dependency graphs and the final guest ELF.
+3. For the native build install the isolated toolchain with
    `rustup toolchain install 1.95.0 --profile minimal --target x86_64-unknown-none`.
-   Run `python3 tests/conformance/runtime/flash/build.py`. This requires the
-   SDK registry, the public source metadata endpoint, a native linker and
-   a C toolchain. For an already populated offline Cargo cache, supply
-   `--cache` with the absolute registry archive directory.
-4. The builder verifies the original archives, license and source revision,
-   starts with the two published locks and applies five exact consumer
-   pins from Orion's reviewed Cargo lock. Those changes remove four yanked
-   versions and update the JSON dependency implicated in RUSTSEC-2026-0649,
-   RUSTSEC-2026-0650 and RUSTSEC-2026-0659. Original SDK archives remain
-   unchanged. Both resolved graphs must match their SHA-256 digests. CI
-   checks advisories, sources, licenses and dependency policy before the
-   frozen build. It normalizes build paths and checks
-   the guest ELF against [the expected digests](../../third_party/checksums/flash.sha256).
-   Inspect the generated manifests, metadata and logs under `target/flash`.
-   Never run the guest ELF as a host program.
-5. Use the Flash job in the isolated Linux workflow for hardware testing.
-   It first runs without the device and requires refusal with exit code 3.
-   A separate transient non-root service gets only the KVM device, a minimal
-   root, private namespaces, no IP sockets, no privileges, a syscall filter,
-   384 MiB memory, zero swap, 32 tasks and a 15-second service lifetime.
-   Its device access ends with the unit. The job checks both cgroups are gone
-   and runs the development harness again.
+   Run `python3 tests/conformance/runtime/flash/build.py` on Linux x86-64.
+   An offline builder can supply `--cache` with the Cargo archive directory
+   after populating the full dependency cache. Inspect manifests, locks
+   and logs under `target/flash`. Never run the guest ELF on the host.
+4. The [hardware workflow](../../.github/workflows/orion-isolation.yml)
+   runs on a fresh hosted Ubuntu 26.04 VM. Its read-only GitHub CLI step
+   resolves the public repository ID. Separate audit steps verify the
+   temporary guest and host graphs before frozen release compilation.
+   A missing device must produce refusal. The positive KVM probe runs the
+   shared backend suites, adversarial fixtures, clone and rewind tests.
+5. CI builds `cargo build --locked -p orion-control --features dev-flash`.
+   The [HTTP test](../../tests/conformance/runtime/flash/api.py) provisions
+   fixed service accounts and the AppArmor policy only on a disposable host.
+   The control unit selects `ORION__ENVIRONMENT=development` and
+   `ORION__CONTROL__RUNTIME=flash`. A random token stays in a root-only
+   file outside the worker root. The test starts and stops the services,
+   kills one runner, checks cleanup and removes the credential file.
+   Never run this provisioning script against a shared machine.
+6. Review the [performance record](../benchmarks/flash-baseline.md) and
+   the subsequent development smoke test. To roll back, discard the CI VM,
+   unset the runtime selector and use `just dev-fake`. No migration is needed.
 
-## Wire contract and evidence
+## Exercise the API
 
-The fixture takes a byte vector containing version 1, a one-byte payload
-length and 1–128 bytes. It prepends a little-endian 32-bit call counter to
-the original frame. Unknown versions, empty data, invalid lengths and
-oversize inputs return the empty rejection marker without changing state.
-The host validates the counter and every returned byte. A 134-byte response
-is the largest accepted result. This is validation after the SDK returns.
-A general output-stream limiter and per-call preemption remain open.
+Use the existing project-scoped bearer token and JSON content type.
+The base collection is `/v1/projects/{project_id}/sandboxes`. Check
+`GET /health/ready` for Flash mode and available spares. Create with POST
+and a unique `Idempotency-Key` of 16–128 URL-safe characters.
 
-[Audited KVM evidence](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631423113)
-shows two stateful calls, a second instance made from a clean in-memory
-template, independent counters and explicit rewind. The first instance
-produced 1, 2, 3, then 1 after reset. The second produced 1 then 2.
-This does not qualify durable snapshots, independent entropy, arbitrary
-workloads, a multi-tenant service or a latency target.
+```json
+{
+  "profile": "flash",
+  "image_or_template_ref": "flash.v1",
+  "resource_limits": {"cpu_millis": 1000, "memory_mib": 384},
+  "required_capabilities": ["script", "template_rewind", "template_clone"]
+}
+```
 
-## Next integration
+Poll the returned operation URL until success, then use its `resource_id`.
+A second create clones the pristine template in a separate runner. It never
+copies tenant state. With both slots occupied a new activation fails for
+capacity. Use a fresh canonical `req_` UUIDv7 for each command in a lease.
 
-Use the runner's authenticated channel, confirmed lease and single-use slot
-for a separately qualified Flash service. Keep its identity distinct from
-the fixture and only expose KVM to the approved service. Implement the
-runtime trait with stable errors, deadline interrupt, cancellation, bounded
-output and crash recovery. Test trap, loop, flood, malformed data and
-unavailable capabilities before enabling any routing. Qualify clone entropy
-and long-cycle cleanup before collecting benchmarks. Keep ordinary node
-admission closed until those gates are reviewed.
+| Method and suffix after the collection | Action |
+| --- | --- |
+| `GET /{id}` | Inspect status and ETag. A lost runner becomes failed. |
+| `POST /{id}/execs` | Execute one allowlisted function. |
+| `POST /{id}/execs/{exec_id}:cancel` | Send no body. Acknowledges the cancellation request. Read the original call for its outcome. |
+| `POST /{id}:rewind` | Send an object containing only a new `exec_id`. Restore the empty template and reseed. |
+| `DELETE /{id}` | Supply current `If-Match` and a new `Idempotency-Key`. Poll the resulting operation. |
+
+Example execution body for `POST /{id}/execs`
+
+```json
+{
+  "exec_id": "req_018f7465-04d4-7000-8000-000000000123",
+  "function": "echo",
+  "input": "hello Orion",
+  "timeout_ms": 1000,
+  "max_bytes": 128
+}
+```
+
+The response includes the same ID, `stdout`, `stderr` and `exit_code`.
+Echo takes 1–128 UTF-8 bytes. All other functions take an empty string.
+Increment twice, read 2, rewind, then read 0. The identity fixture returns
+two fresh 64-bit samples for isolation testing. Neither is an access token.
+
+| Function | Result |
+| --- | --- |
+| `echo`, `read`, `increment`, `identity` | Return the input, current counter, incremented value or test identity. |
+| `fixture`, `fail` | Exercise multiline output and a nonzero guest exit with stderr. |
+| `trap`, `spin`, `flood` | Test guest fault, interruptible loop and oversized result. |
+
+Execution accepts 10–3,000 ms and a combined 1–256 byte output budget.
+The worker only calls the embedded component. The versioned input is a
+one-byte version, opcode, length and payload. The return includes a version,
+exit code, two byte counts and the corresponding bytes. The host validates
+the bounded fixture result after SDK decoding. This is a unary interface.
+General streaming, arbitrary guests and durable recovery remain closed.
+
+Malformed inputs return 400, duplicate command IDs or simultaneous calls
+409, incompatible requests 422, and output overflow 429. A trap returns
+500, a lost worker 503 and an interrupted deadline 504. An accepted cancel
+normally ends the original call with 409 and `cancelled`. A completion
+race can produce `outcome_unknown`. Inspect the sandbox and delete it.
+Never replay an uncertain mutation automatically. Commands require a
+live 30-second lease. The [OpenAPI contract](../../api/openapi/orion-control-v1.yaml)
+is the source for the generated request types.

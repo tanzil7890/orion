@@ -64,7 +64,10 @@ impl Spare {
         require(
             fs::read_to_string(format!("{base}/io.max"))?
                 .lines()
-                .any(|line| line.contains("rbps=16000000") && line.contains("wbps=16000000")),
+                .any(|line| {
+                    let fields: Vec<_> = line.split_whitespace().collect();
+                    fields.contains(&"rbps=16000000") && fields.contains(&"wbps=16000000")
+                }),
         )?;
         Ok(())
     }

@@ -39,7 +39,7 @@ Read the current ETag before delete, hibernate or resume. A stale tag returns
 Pagination uses a stable insertion boundary and five-minute scoped cursors.
 Reusing an expired token, changing page size or changing scope fails.
 
-Only `auto` and `dev.v1` are admitted. Fixture calls are internal tests only.
+This default server admits `auto` and `dev.v1`. Fixture calls are internal tests only.
 The model simulates hibernation entirely in memory. All state and retry
 history disappear on exit. There is no shell, real guest, network broker,
 persistent volume, durable checkpoint or production mode.
@@ -56,3 +56,11 @@ persistent volume, durable checkpoint or production mode.
 Stop with Ctrl+C or SIGTERM. The listener stops accepting requests, waits for
 bounded connections and drains pending work. Restart only when it is safe to
 discard the in-memory model.
+
+
+## Flash development API
+
+The [Flash qualification guide](../compatibility/flash-function.md) covers
+the separate Linux profile and three additional authenticated POST routes.
+A request for `flash.v1` never falls back to the model. Keep the development
+token local and discard all state after the test.

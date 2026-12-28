@@ -17,7 +17,21 @@ use std::{
     thread,
     time::Instant,
 };
-type Directory = HashMap<(Scope, SandboxId), Arc<Session>>;
+// After retirement retain only the fence until lifecycle deletion. A dead
+// runner must release its descriptor and call history even without DELETE.
+struct Entry {
+    owner: Lease,
+    session: Option<Arc<Session>>,
+}
+impl Entry {
+    fn collect(&mut self) -> bool {
+        if self.session.as_ref().is_some_and(|s| !s.alive()) {
+            self.session = None;
+        }
+        self.session.is_none()
+    }
+}
+type Directory = HashMap<(Scope, SandboxId), Entry>;
 #[derive(Clone, Default)]
 pub struct Pool {
     spares: Arc<Mutex<Vec<Spare>>>,
@@ -43,10 +57,17 @@ impl Pool {
         fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
         let pool = Pool::default();
         let spares = pool.spares.clone();
+        let active = pool.active.clone();
         thread::Builder::new().spawn(move || {
             for stream in listener.incoming().flatten() {
                 match Spare::accept(stream) {
                     Ok(slot) => {
+                        // A new worker replaces a process that may have expired.
+                        if let Ok(mut map) = active.lock() {
+                            for entry in map.values_mut() {
+                                entry.collect();
+                            }
+                        }
                         let Ok(mut slots) = spares.lock() else { break };
                         slots.retain(|s| idle(&s.stream));
                         if slots.len() < 2 {
@@ -66,10 +87,10 @@ impl Pool {
     }
     pub fn ready(&self) -> bool {
         self.capacity() > 0
-            || self
-                .active
-                .lock()
-                .is_ok_and(|d| d.values().any(|s| s.alive()))
+            || self.active.lock().is_ok_and(|d| {
+                d.values()
+                    .any(|e| e.session.as_ref().is_some_and(|s| s.alive()))
+            })
     }
     fn acquire(&self) -> Result<Spare> {
         let start = Instant::now();
@@ -87,8 +108,10 @@ impl Pool {
             .lock()
             .map_err(|_| Code::Unavailable)?
             .get(&(scope, id))
-            .cloned()
-            .ok_or(Code::NotFound)
+            .ok_or(Code::NotFound)?
+            .session
+            .clone()
+            .ok_or(Code::Unavailable)
     }
     fn check(&self, c: Context) -> Result<Arc<Session>> {
         c.check(0)?;
@@ -104,9 +127,9 @@ impl Pool {
     pub fn lost(&self, scope: Scope) -> Vec<SandboxId> {
         self.active
             .lock()
-            .map(|d| {
-                d.iter()
-                    .filter_map(|(&(tenant, id), s)| (tenant == scope && !s.alive()).then_some(id))
+            .map(|mut d| {
+                d.iter_mut()
+                    .filter_map(|(&(tenant, id), e)| (tenant == scope && e.collect()).then_some(id))
                     .collect()
             })
             .unwrap_or_default()
@@ -135,15 +158,23 @@ impl Backend for Pool {
     fn create(&mut self, c: Context) -> Result<()> {
         c.check(0)?;
         let key = (c.scope, c.sandbox);
-        if self.get(c.scope, c.sandbox).is_ok() {
+        if self
+            .active
+            .lock()
+            .map_err(|_| Code::Unavailable)?
+            .contains_key(&key)
+        {
             return self.check(c).map(|_| ());
         }
         let s = Arc::new(Session::new(self.acquire()?.stream, lease(c)));
         s.send(RequestId::generate(), Action::Create, c.deadline - c.now)?;
-        self.active
-            .lock()
-            .map_err(|_| Code::Unavailable)?
-            .insert(key, s);
+        self.active.lock().map_err(|_| Code::Unavailable)?.insert(
+            key,
+            Entry {
+                owner: s.lease,
+                session: Some(s),
+            },
+        );
         Ok(())
     }
     fn inspect(&self, c: Context) -> Result<Phase> {
@@ -191,12 +222,14 @@ impl Backend for Pool {
         let key = (c.scope, c.sandbox);
         let mut d = self.active.lock().map_err(|_| Code::Unavailable)?;
         let Some(s) = d.get(&key) else { return Ok(()) };
-        if c.fence != s.lease.fence
-            || !(c.generation == s.lease.generation || c.generation == s.lease.generation.next()?)
+        if c.fence != s.owner.fence
+            || !(c.generation == s.owner.generation || c.generation == s.owner.generation.next()?)
         {
             return Err(Code::StaleFence);
         }
-        let s = d.remove(&key).ok_or(Code::Internal)?;
+        let Some(s) = d.remove(&key).ok_or(Code::Internal)?.session else {
+            return Ok(());
+        };
         drop(d);
         if s.alive() {
             let result = s.send(RequestId::generate(), Action::Terminate, c.deadline - c.now);
@@ -208,5 +241,148 @@ impl Backend for Pool {
             s.retire()
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orion_domain::{Fence, Generation, OrganizationId, ProjectId};
+    use orion_protocol::{read_frame, write_frame};
+    use std::{io::Read, os::unix::net::UnixStream, time::Duration};
+    fn pair() -> (Pool, Context, UnixStream) {
+        let pool = Pool::default();
+        let c = Context {
+            scope: Scope {
+                org: OrganizationId::generate(),
+                project: ProjectId::generate(),
+            },
+            sandbox: SandboxId::generate(),
+            generation: Generation::FIRST,
+            fence: Fence::FIRST,
+            now: 0,
+            deadline: 1000,
+            cancelled: false,
+        };
+        let (node, peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let owner = lease(c);
+        pool.active.lock().unwrap().insert(
+            (c.scope, c.sandbox),
+            Entry {
+                owner,
+                session: Some(Arc::new(Session::new(node, owner))),
+            },
+        );
+        (pool, c, peer)
+    }
+    #[test]
+    fn stale_and_retired_slots_never_change_ownership() {
+        let (mut pool, c, peer) = pair();
+        assert_eq!(
+            pool.inspect(Context {
+                fence: Fence::new(2).unwrap(),
+                ..c
+            }),
+            Err(Code::StaleFence)
+        );
+        assert_eq!(
+            pool.inspect(Context {
+                scope: Scope {
+                    project: ProjectId::generate(),
+                    ..c.scope
+                },
+                ..c
+            }),
+            Err(Code::NotFound)
+        );
+        drop(peer);
+        assert_eq!(pool.lost(c.scope), [c.sandbox]);
+        assert_eq!(pool.create(c), Err(Code::Unavailable));
+        assert_eq!(
+            pool.terminate(Context {
+                generation: Generation::new(3).unwrap(),
+                ..c
+            }),
+            Err(Code::StaleFence)
+        );
+        pool.terminate(Context {
+            generation: Generation::new(2).unwrap(),
+            ..c
+        })
+        .unwrap();
+        assert!(pool.lost(c.scope).is_empty());
+    }
+    #[test]
+    fn cancellation_only_interrupts_the_requested_call() {
+        let (pool, c, mut peer) = pair();
+        let request = RequestId::generate();
+        let sender = pool.clone();
+        let join = thread::spawn(move || {
+            sender.dispatch(
+                c.scope,
+                c.sandbox,
+                request,
+                Action::Exec {
+                    component: "spin".into(),
+                    limit: 1,
+                },
+                2000,
+            )
+        });
+        let cmd: Command = read_frame(&mut peer).unwrap();
+        assert_eq!(
+            pool.cancel(c.scope, c.sandbox, RequestId::generate()),
+            Err(Code::NotFound)
+        );
+        assert!(matches!(
+            pool.dispatch(
+                c.scope,
+                c.sandbox,
+                RequestId::generate(),
+                Action::Rewind,
+                500
+            ),
+            Err(Code::Conflict)
+        ));
+        pool.cancel(c.scope, c.sandbox, request).unwrap();
+        assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        write_frame(
+            &mut peer,
+            &Reply {
+                id: cmd.id,
+                sequence: cmd.sequence,
+                result: Err(Code::Cancelled),
+            },
+        )
+        .unwrap();
+        assert!(matches!(join.join().unwrap(), Err(Code::Cancelled)));
+        assert_eq!(pool.lost(c.scope), [c.sandbox]);
+    }
+    #[test]
+    fn mismatched_reply_cannot_be_replayed() {
+        let (pool, c, mut peer) = pair();
+        let join = thread::spawn(move || {
+            let cmd: Command = read_frame(&mut peer).unwrap();
+            write_frame(
+                &mut peer,
+                &Reply {
+                    id: cmd.id,
+                    sequence: cmd.sequence + 1,
+                    result: Ok(Streams::default()),
+                },
+            )
+            .unwrap()
+        });
+        let r = pool.dispatch(
+            c.scope,
+            c.sandbox,
+            RequestId::generate(),
+            Action::Rewind,
+            500,
+        );
+        assert!(matches!(r, Err(Code::OutcomeUnknown)));
+        join.join().unwrap();
+        assert_eq!(pool.inspect(c), Err(Code::Unavailable));
     }
 }

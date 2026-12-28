@@ -137,8 +137,12 @@ def tests():
     ctl("start", A)
     ready(1)
     print("ORION_COLD_SERVICE_NS", time.monotonic_ns() - start)
-    for cap in ["process", "filesystem", "raw_tcp", "durable_checkpoint", "pty", "network_proxy"]:
-        request(BOXES, dict(SPEC, required_capabilities=[cap]), 422, key=secrets.token_hex(16))
+    # PTY alone is structurally invalid. A well-formed process+PTY request
+    # reaches capability admission but must be rejected before scheduling.
+    request(BOXES, dict(SPEC, required_capabilities=["pty"]), 400, key=secrets.token_hex(16))
+    for caps in [["process"], ["filesystem"], ["raw_tcp"], ["durable_checkpoint"],
+                 ["process", "pty"], ["network_proxy"], ["filesystem", "named_volume"], ["inbound_port"]]:
+        request(BOXES, dict(SPEC, required_capabilities=caps), 422, key=secrets.token_hex(16))
     request(BOXES, dict(SPEC, image_or_template_ref="dev.v1"), 422, key=secrets.token_hex(16))
     request(BOXES, SPEC, 401, token="invalid")
     assert not request(BOXES)[0]["items"]
