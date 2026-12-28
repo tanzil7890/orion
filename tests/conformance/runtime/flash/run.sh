@@ -65,7 +65,7 @@ if [[ "${1:-}" == --measure ]]; then
     grep -m1 'model name' /proc/cpuinfo
     grep -m1 '^microcode' /proc/cpuinfo || echo 'microcode unavailable'
     lscpu | grep -E '^(CPU\(s\)|Thread|Socket|NUMA|Hypervisor)'
-    systemd-detect-virt || true
+    echo "ORION_VIRT $(systemd-detect-virt || true)"
     findmnt -n -o SOURCE,FSTYPE /
     findmnt -n -o SOURCE,FSTYPE /run
     stat -c 'guest bytes %s' target/flash/guest/target/x86_64-unknown-none/release/orion-flash-guest

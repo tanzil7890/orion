@@ -86,3 +86,22 @@ durable snapshots and multi-tenant saturation are outside this component test.
 Stop the Flash control and runner units. Discard the disposable VM. Rebuild
 with the original development feature and remove the runtime selector.
 No data migration, host-wide permission change or snapshot conversion is needed.
+
+## Host calibration amendment · December 28, 2026
+
+The [AWS hardware run](https://github.com/tanzil7890/orion/actions/runs/52276389711/job/161665594565)
+used the same image revision, guest and host binary as the reference run.
+All 21,000 lifecycle checks passed. The cross-host gate correctly reported
+a failure against the original Azure p95 teardown limit. Synchronous
+destruction took 14.187–14.656 ms p95 on the AWS host while process CPU
+was 0.496–0.504 ms p95. Retain that [failed calibration](../benchmarks/flash-aws-calibration.json).
+
+Keep the original limits for Azure and unrecognized environments. Only when
+both the guest kernel suffix is `-aws` and the virtualization detector
+returns `amazon`, use 18 ms p95 and 21 ms p99 for elapsed teardown.
+These provisional ceilings allow roughly 20% above the observed high batch
+percentiles. The CPU gate is 1 ms p95 and 2 ms p99 on every host. Every
+other stage and all correctness checks are unchanged. Regression tests
+replay both reference distributions, require the original threshold to reject
+the AWS data and inject CPU and elapsed regressions. A second host class
+does not establish a production latency guarantee.

@@ -92,3 +92,16 @@ The stress harness reuses one trusted benchmark process for a sequential,
 single-component load. The HTTP path uses one runner per lease. Neither
 test measures regional service availability, open-loop throughput,
 multi-hour production soak, full Linux startup or durable checkpoint restore.
+
+## Second host class
+
+The [AWS rerun](https://github.com/tanzil7890/orion/actions/runs/52276389711/job/161665594565)
+executed the same binaries on a hosted Xeon 6975P-C with Linux
+7.0.0-1021-aws. The original Azure threshold failed on elapsed teardown.
+Its batch-median p95 was 14.637 ms, with 0.498 ms of process CPU time.
+Warm clone and rewind p95 were 2.655 ms and 0.515 ms. All 21,000 lifecycles
+passed correctness checks. See the [three original batches](flash-aws-calibration.json)
+and [host calibration amendment](../adr/0010-flash-qualification.md).
+The workflow detects this combination from the kernel and virtualization
+provider, keeps the original Azure budgets and separately enforces process
+CPU limits. Compare future results within each host class.
