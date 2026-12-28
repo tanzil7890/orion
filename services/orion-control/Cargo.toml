@@ -9,7 +9,7 @@ workspace = true
 
 [features]
 default = []
-dev-fake = ["dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
+dev-fake = ["dep:hyper","dep:hyper-util","dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 orion-application = {workspace = true, optional = true}
@@ -22,3 +22,5 @@ tokio = {workspace = true, optional = true}
 subtle = {workspace = true, optional = true}
 serde = {workspace = true, optional = true}
 serde_json = {workspace = true, optional = true}
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }

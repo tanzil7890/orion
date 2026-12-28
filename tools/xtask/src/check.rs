@@ -10,11 +10,16 @@ pub fn all() -> Result<(), String> {
             "--locked",
             "--workspace",
             "--all-targets",
+            "--all-features",
             "--",
             "-D",
             "warnings",
         ],
     )?;
-    run("cargo", &["test", "--locked", "--workspace"])?;
+    run(
+        "cargo",
+        &["test", "--locked", "--workspace", "--all-features"],
+    )?;
+    run("just", &["test-contract"])?;
     run("cargo", &["doc", "--workspace", "--locked", "--no-deps"])
 }

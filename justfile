@@ -12,16 +12,15 @@ fmt:
     cargo fmt --all
 
 lint:
-    cargo clippy --locked --workspace --all-targets -- -D warnings
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
 test:
-    cargo test --locked --workspace
+    cargo test --locked --workspace --all-features
 
 check:
     cargo run --locked -q -p xtask -- check
 
-run-dev:
-    cargo run --locked -q -p orion-control -- --version
+run-dev: dev-fake
 
 security:
     cargo deny --locked check
@@ -36,9 +35,20 @@ production-check:
     python3 tools/ci/release.py
 
 generate:
+    python3 tools/ci/notices.py write
+    mkdir -p target
     python3 tools/ci/contracts.py write
     cd api && buf format -w && buf lint && buf build -o ../target/orion-v1.binpb
 
 verify-generated:
+    python3 tools/ci/notices.py
+    mkdir -p target
     python3 tools/ci/contracts.py
     cd api && buf format --exit-code --diff && buf lint && buf build -o ../target/orion-v1.binpb
+
+dev-fake:
+    cargo run --locked -q -p orion-control --features dev-fake -- serve
+
+test-contract:
+    cargo build --locked -q -p orion-control --features dev-fake
+    python3 tests/contract/http_test.py
