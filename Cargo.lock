@@ -446,6 +446,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-runtime-flash"
+version = "0.1.0-dev"
+
+[[package]]
 name = "orion-state-machine"
 version = "0.1.0-dev"
 dependencies = [

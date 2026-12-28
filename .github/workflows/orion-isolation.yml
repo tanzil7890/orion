@@ -51,3 +51,22 @@ jobs:
       - name: Exercise isolated fixture slots on a disposable host
         if: runner.environment == 'github-hosted'
         run: sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/security/runner-isolation/qualify.py
+
+  flash:
+    if: github.repository == 'tanzil7890/orion'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build the pinned Flash probe and fixed guest
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target x86_64-unknown-none
+          python3 -u tests/conformance/runtime/flash/build.py
+      - name: Verify refusal, two stateful calls, rewind and teardown
+        run: bash tests/conformance/runtime/flash/run.sh
+      - name: Confirm the original development path still works
+        run: |
+          cargo build --locked -p orion-node -p orion-runner --features dev-fake
+          target/debug/orion-node dev-smoke

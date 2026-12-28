@@ -1,0 +1,22 @@
+# Immutable public repository identity plus registry release provenance.
+# The qualification builder verifies both original crate archives and both
+# resolved dependency graphs before compiling. No redistribution is implied.
+[flash]
+source = "https://api.github.com/repositories/883829350"
+commit = "ffc234c600b1ea92eaa23b0a83be132ca1ea96f7"
+registry = "https://static.crates.io/crates"
+license = "Apache-2.0"
+version = "0.20.0"
+toolchain = "1.95.0"
+
+[flash.host]
+suffix = "host"
+release_id = 4120034
+archive = "4182544125f8b5af26afd8f1e416538ec5385f68ff3a9db296187d6fb47f0dba"
+feature = "kvm"
+
+[flash.guest]
+suffix = "guest-bin"
+release_id = 4120025
+archive = "447de68973904c2bdcc8cfb7169efbb8b9c59f778d59cf82532e4c35d270ffab"
+feature = "macros"

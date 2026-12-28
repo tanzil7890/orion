@@ -9,6 +9,7 @@ members = [
     "crates/orion-api-types",
     "crates/orion-testkit",
     "crates/orion-runtime-fake",
+    "crates/orion-runtime-flash",
     "crates/orion-runtime-api",
     "crates/orion-state-machine",
     "crates/orion-domain",

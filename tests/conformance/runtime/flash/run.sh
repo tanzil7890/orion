@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Disposable hosted runner only. The embedded guest has no input from CI.
+set -euo pipefail
+test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+test "$(id -u)" != 0
+test -c /dev/kvm
+probe=target/flash/host/target/debug/orion-flash-host
+root=/run/orion-flash-test
+sudo -n mkdir -m 0755 "$root"
+sudo -n install -m 0555 "$probe" "$root/probe"
+while read -r lib; do
+  case "$lib" in
+    /lib/*|/lib64/*|/usr/lib/*) sudo -n install -D -m 0555 "$lib" "$root$lib" ;;
+    *) exit 1 ;;
+  esac
+done < <(ldd "$probe" | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//)print $i}')
+sudo -n mkdir -p "$root"/{etc,dev,proc,sys,run,tmp,usr,var}
+
+qualify() {
+  local unit="$1"
+  shift
+  sudo -n systemd-run --unit="$unit" --service-type=exec --quiet --collect --wait --pipe \
+    --uid=nobody --gid=nogroup -p "RootDirectory=$root" -p MountAPIVFS=yes \
+    -p PrivatePIDs=yes -p PrivateDevices=yes -p PrivateNetwork=yes -p PrivateIPC=yes \
+    -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p ProtectHome=yes \
+    -p ProtectSystem=strict -p ProtectControlGroups=strict -p ProtectProc=invisible \
+    -p ProtectKernelModules=yes -p ProtectKernelTunables=yes -p ProtectKernelLogs=yes \
+    -p RestrictSUIDSGID=yes -p RestrictNamespaces=yes -p RestrictAddressFamilies=AF_UNIX \
+    -p SystemCallArchitectures=native -p SystemCallFilter=@system-service \
+    -p 'TemporaryFileSystem=/tmp:size=4M,noexec,nosuid,nodev' -p LimitCORE=0 \
+    -p MemoryMax=384M -p MemorySwapMax=0 -p TasksMax=32 -p CPUQuota=100% \
+    -p LimitNOFILE=128 -p KillMode=control-group -p RuntimeMaxSec=15s -p TimeoutStopSec=2s \
+    "$@" /probe
+}
+
+status=0
+denied=$(qualify orion-flash-denied.service 2>&1) || status=$?
+if [[ "$status" != 3 || "$denied" != *"Flash probe refused Device"* ]]; then
+  echo "$denied"
+  exit 1
+fi
+echo "PASS Flash refuses missing KVM without fallback"
+qualify orion-flash-probe.service -p SupplementaryGroups=kvm \
+  -p BindPaths=/dev/kvm -p 'DeviceAllow=/dev/kvm rw'
+for unit in orion-flash-{denied,probe}.service; do
+  for _ in {1..50}; do
+    test -d "/sys/fs/cgroup/system.slice/$unit" || break
+    sleep 0.05
+  done
+  test ! -e "/sys/fs/cgroup/system.slice/$unit"
+done
+echo "PASS Flash service cgroups removed"
