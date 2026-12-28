@@ -12,6 +12,7 @@ orion-domain.workspace = true
 orion-errors.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true

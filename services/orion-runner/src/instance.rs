@@ -50,8 +50,12 @@ pub fn run() -> io::Result<()> {
     restrict(parent)?;
     let socket = UnixStream::connect_addr(&SocketAddr::from_abstract_name(name.as_bytes())?)?;
     authenticate(&socket, parent)?;
+    serve(socket, false)
+}
+
+pub(crate) fn serve(socket: UnixStream, isolated: bool) -> io::Result<()> {
     let start = Instant::now();
-    let mut expires = start + Duration::from_secs(5);
+    let mut expires = start + Duration::from_secs(if isolated { 15 } else { 5 });
     let watchdog = crate::watchdog::start(expires)?;
     let mut channel = Channel::new(socket, expires);
     let mut active = None;
@@ -63,7 +67,14 @@ pub fn run() -> io::Result<()> {
         if now >= expires {
             return Err(ErrorKind::TimedOut.into());
         }
-        if let Err(code) = request.validate(sequence, active) {
+        let valid = request
+            .validate(sequence, active)
+            .and(match &request.command {
+                Command::Activate { .. } if isolated => Err(Code::Forbidden),
+                Command::ActivateIsolated { .. } if !isolated => Err(Code::Forbidden),
+                _ => Ok(()),
+            });
+        if let Err(code) = valid {
             write_frame(
                 &mut channel,
                 &Reply::for_request(&request, Outcome::Rejected(code)),
@@ -81,11 +92,25 @@ pub fn run() -> io::Result<()> {
         };
         let outcome = match request.command {
             Command::Hello { .. } => Ok(Outcome::Accepted),
-            Command::Activate {
-                lease, lease_ms, ..
-            } => {
+            Command::Activate { lease, .. } | Command::ActivateIsolated { lease, .. } => {
+                let budget = match request.command {
+                    Command::Activate { lease_ms, .. } => {
+                        Ok(Duration::from_millis(lease_ms.into()))
+                    }
+                    Command::ActivateIsolated { expires_ms, .. } => {
+                        remaining(expires_ms, monotonic_ms())
+                    }
+                    _ => unreachable!(),
+                };
+                let Ok(budget) = budget else {
+                    write_frame(
+                        &mut channel,
+                        &Reply::for_request(&request, Outcome::Rejected(Code::DeadlineExceeded)),
+                    )?;
+                    return Err(ErrorKind::TimedOut.into());
+                };
                 active = Some(lease);
-                expires = now + Duration::from_millis(lease_ms.into());
+                expires = now + budget;
                 watchdog
                     .try_send(expires)
                     .map_err(|_| ErrorKind::BrokenPipe)?;

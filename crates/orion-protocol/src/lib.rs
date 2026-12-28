@@ -1,5 +1,7 @@
 //! Orion local control frames. No tenant payloads or host paths on this channel.
 mod framing;
+mod isolation;
+pub use isolation::*;
 mod messages;
 pub use framing::*;
 pub use messages::*;
