@@ -154,6 +154,42 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.call(path,"DELETE",202,key=key,etag=etag)[0]["id"],delete["id"])
         self.assertEqual(attempt(1)["id"],op["id"])
 
+    def test_lost_reply_and_concurrent_update(self):
+        # Simulate losing the accepted response before reading its body.
+        key = secrets.token_hex(16)
+        client = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        try:
+            client.request("POST", BOXES, body=json.dumps(CREATE),
+                           headers={"Authorization":"Bearer "+self.token,
+                                    "Content-Type":"application/json",
+                                    "Idempotency-Key":key})
+            response = client.getresponse()
+            self.assertEqual(response.status,202)
+            path = response.headers["Location"]
+            response.close()
+        finally:
+            client.close()
+        op, _ = self.call(BOXES,"POST",202,CREATE,key)
+        self.assertEqual(path, BASE+"/operations/"+op["id"])
+        etag = self.wait(op,"ready")
+        self.assertEqual(len(self.call(BOXES)[0]["items"]),1)
+        route = BOXES+"/"+op["resource_id"]+":hibernate"
+
+        def change(_):
+            conn = HTTPConnection("127.0.0.1",self.port,timeout=3)
+            try:
+                conn.request("POST",route,headers={"Authorization":"Bearer "+self.token,
+                                                  "If-Match":etag,
+                                                  "Idempotency-Key":secrets.token_hex(16)})
+                reply = conn.getresponse()
+                return reply.status,json.loads(reply.read())
+            finally:
+                conn.close()
+        with ThreadPoolExecutor(2) as workers:
+            updates = list(workers.map(change,range(2)))
+        self.assertEqual(sorted(status for status,_ in updates),[202,412])
+        self.wait(next(o for status,o in updates if status==202),"hibernated")
+
     def test_pagination(self):
         def create():
             return self.call(BOXES,"POST",202,CREATE,secrets.token_hex(16))[0]["resource_id"]
