@@ -33,3 +33,18 @@ impl Registration {
         Ok(self.kind)
     }
 }
+
+/// Fixed qualification component. A cold boot or a clone always starts from
+/// the same immutable, tenant-empty template.
+pub fn flash_registration() -> Registration {
+    Registration {
+        template: "flash.v1",
+        kind: BackendKind::Flash,
+        capabilities: [
+            Capability::Script,
+            Capability::TemplateClone,
+            Capability::TemplateRewind,
+        ]
+        .into(),
+    }
+}

@@ -1,7 +1,7 @@
 name: Orion isolated Linux qualification
 on:
   push:
-    branches: [work/orion-isolation-flash]
+    branches: [work/orion-isolation-flash, work/orion-flash-m3]
 permissions:
   contents: read
 jobs:

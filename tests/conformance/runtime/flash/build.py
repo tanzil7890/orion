@@ -107,6 +107,13 @@ def stage(role, cache):
     source = (ROOT / "guests/flash-component/main.rs" if role == "guest"
               else ADAPTER / "qualification/main.rs")
     shutil.copyfile(source, work / "src/main.rs")
+    if role == "host":
+        for src in (ADAPTER / "qualification").glob("*.rs"):
+            shutil.copyfile(src, work / "src" / src.name)
+        for src in (ROOT / "services/orion-runner/src/flash").glob("*.rs"):
+            shutil.copyfile(src, work / "src" / src.name)
+        for src in (ROOT / "tests/performance/flash-activation").glob("*.rs"):
+            shutil.copyfile(src, work / "src" / src.name)
     spec = PIN[role]
     manifest = f"""[package]
 name = "orion-flash-{role}"
@@ -118,7 +125,12 @@ publish = false
 {alias} = {{package="{name}",version="={PIN['version']}",default-features=false,features=["{spec['feature']}"]}}
 """
     if role == "host":
-        manifest += 'orion-runtime-flash = { version = "=0.1.0-dev", path = ' + json.dumps(str(ADAPTER)) + ' }\n'
+        for package in ("orion-runtime-flash", "orion-runtime-api", "orion-domain",
+                        "orion-errors", "orion-testkit", "orion-protocol"):
+            path = json.dumps(str(ROOT / "crates" / package))
+            manifest += f'{package} = {{ version = "=0.1.0-dev", path = {path} }}\n'
+        manifest += 'getrandom = "=0.4.3"\nserde_json = "=1.0.157"\n'
+        manifest += 'rustix = { version = "=1.1.4", features = ["net","process","time"] }\n'
     (work / "Cargo.toml").write_text(manifest)
     (work / "Cargo.lock").write_text(patched_seed(lock))
     # Metadata resolution runs no dependency build scripts. Verify the entire

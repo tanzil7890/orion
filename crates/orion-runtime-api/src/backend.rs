@@ -8,6 +8,7 @@ pub enum Execution<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Output {
     pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
     pub exit_code: i32,
 }
 /// Each method must validate ownership and bound work before acting.

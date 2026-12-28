@@ -1,5 +1,7 @@
 //! Build only in the pinned external qualification workspace.
 #![forbid(unsafe_code)]
+mod checks;
+mod runtime;
 use engine::{Sandbox, SandboxBuilder};
 use orion_runtime_flash::{Failure, MAX_ECHO, check_platform, request, verify_response};
 use std::process::ExitCode;
@@ -42,6 +44,12 @@ fn qualify() -> Result<(), Failure> {
     echo(&mut first, 1, b"reset")?;
     echo(&mut second, 2, b"untouched")?;
     println!("PASS independent counters and explicit rewind");
+    drop(first);
+    drop(second);
+    checks::run().map_err(|code| {
+        eprintln!("Contract failed {code:?}");
+        Failure::Call
+    })?;
     Ok(())
 }
 fn main() -> ExitCode {
