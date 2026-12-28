@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+default-members = ["services/orion-control", "services/orion-node"]
 members = [
     "services/orion-runner",
     "services/orion-node",

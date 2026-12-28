@@ -3,6 +3,8 @@
 compile_error!("Development supervisor is unavailable in production builds");
 mod host;
 #[cfg(all(target_os = "linux", feature = "dev-fake"))]
+mod journal;
+#[cfg(all(target_os = "linux", feature = "dev-fake"))]
 mod supervisor;
 
 use std::process::ExitCode;

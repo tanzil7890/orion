@@ -163,6 +163,8 @@ impl Pool {
     }
 }
 pub fn smoke() -> Result<()> {
+    let journal =
+        crate::journal::Journal::open(std::path::Path::new(".orion")).map_err(startup_error)?;
     let mut pool = Pool::new()?;
     for _ in 0..2 {
         let mut runner = pool.take()?;
@@ -175,6 +177,9 @@ pub fn smoke() -> Result<()> {
             generation: Generation::FIRST,
             fence: Fence::FIRST,
         };
+        journal
+            .begin(runner.child.0.id(), lease)
+            .map_err(startup_error)?;
         runner.call(Command::Activate {
             lease,
             limits: Limits::new(100, 64)?,
@@ -200,6 +205,7 @@ pub fn smoke() -> Result<()> {
         }
         let pid = runner.child.0.id();
         runner.terminate(lease)?;
+        journal.finish().map_err(startup_error)?;
         println!(
             "{}",
             serde_json::json!({"runner_pid":pid,"sandbox":lease.sandbox,"values":[0,1,2],"terminated":true})

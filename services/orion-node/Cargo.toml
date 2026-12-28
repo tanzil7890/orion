@@ -9,10 +9,11 @@ workspace = true
 
 [features]
 default = []
-dev-fake = ["dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
+dev-fake = ["dep:serde", "dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
 
 [dependencies]
 serde_json.workspace = true
+serde = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true

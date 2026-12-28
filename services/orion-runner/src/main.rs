@@ -2,6 +2,8 @@
 #[cfg(target_os = "linux")]
 mod instance;
 #[cfg(target_os = "linux")]
+mod watchdog;
+#[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     if instance::run().is_ok() {
         std::process::ExitCode::SUCCESS

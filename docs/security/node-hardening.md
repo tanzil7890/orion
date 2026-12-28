@@ -18,3 +18,10 @@ The next host tests require a dedicated machine with delegated cgroup v2,
 KVM, mount, network and PID namespaces, resource accounting, an enforced
 syscall policy and a reviewed filesystem policy. Test leaks and orphan
 recovery on a disposable test host. Never relax permissions for a test.
+
+The node locks the private .orion directory for a single active slot. It
+syncs a versioned record before activation. A restart refuses a live owner or
+an ambiguous record. After proving the recorded process has gone, it removes
+only the fixed journal slot. It never signals a PID from disk. A separate
+watchdog enforces the runner lifetime. These checks cover the model only.
+Run `just test-runner` to include fault cases and repeated teardown.

@@ -52,6 +52,7 @@ pub fn run() -> io::Result<()> {
     authenticate(&socket, parent)?;
     let start = Instant::now();
     let mut expires = start + Duration::from_secs(5);
+    let watchdog = crate::watchdog::start(expires)?;
     let mut channel = Channel::new(socket, expires);
     let mut active = None;
     let mut backend = Fake::default();
@@ -85,6 +86,9 @@ pub fn run() -> io::Result<()> {
             } => {
                 active = Some(lease);
                 expires = now + Duration::from_millis(lease_ms.into());
+                watchdog
+                    .try_send(expires)
+                    .map_err(|_| ErrorKind::BrokenPipe)?;
                 backend.create(ctx(lease)).map(|_| Outcome::Accepted)
             }
             Command::Exec { lease, fixture } => {

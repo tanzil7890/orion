@@ -13,7 +13,16 @@ fn run(bin: &str, args: &[&str]) -> Result<(), String> {
 }
 
 fn doctor() -> Result<(), String> {
-    for bin in ["git", "rustc", "cargo", "rustfmt", "cargo-clippy"] {
+    for bin in [
+        "git",
+        "rustc",
+        "cargo",
+        "rustfmt",
+        "cargo-clippy",
+        "buf",
+        "python3",
+        "just",
+    ] {
         run(bin, &["--version"])?;
     }
     println!(
@@ -31,8 +40,10 @@ fn main() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     match env::args().nth(1).as_deref() {
         Some("doctor") => doctor(),
+        Some("generate") => run("just", &["generate"]),
+        Some("release-check") => run("just", &["release-check"]),
         Some("check") => check::all(),
-        _ => Err("usage: xtask doctor | check".into()),
+        _ => Err("usage: xtask doctor | check | generate | release-check".into()),
     }
 }
 #[test]

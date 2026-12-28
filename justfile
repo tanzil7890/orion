@@ -31,7 +31,7 @@ release-check:
     python3 tools/ci/manifest.py
 
 production-check:
-    cargo check --locked -p orion-control --release
+    cargo check --locked --release
     python3 tools/ci/release.py
 
 generate:
