@@ -101,12 +101,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-runtime-api"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+]
+
+[[package]]
+name = "orion-runtime-fake"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "orion-runtime-api",
+ "orion-testkit",
+]
+
+[[package]]
 name = "orion-state-machine"
 version = "0.1.0-dev"
 dependencies = [
  "orion-domain",
  "orion-errors",
  "serde",
+]
+
+[[package]]
+name = "orion-testkit"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "orion-runtime-api",
 ]
 
 [[package]]

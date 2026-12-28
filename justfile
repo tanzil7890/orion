@@ -30,3 +30,7 @@ security:
 release-check:
     cargo build --locked --release -p orion-control
     python3 tools/ci/manifest.py
+
+production-check:
+    cargo check --locked -p orion-control --release
+    python3 tools/ci/release.py

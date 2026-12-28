@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/orion-testkit",
+    "crates/orion-runtime-fake",
+    "crates/orion-runtime-api",
     "crates/orion-state-machine",
     "crates/orion-domain",
     "crates/orion-errors",
@@ -32,3 +35,6 @@ uuid = { version = "1", features = ["v7"] }
 orion-domain = { version = "=0.1.0-dev", path = "crates/orion-domain" }
 orion-errors = { version = "=0.1.0-dev", path = "crates/orion-errors" }
 orion-state-machine = { version = "=0.1.0-dev", path = "crates/orion-state-machine" }
+orion-runtime-api = { version = "=0.1.0-dev", path = "crates/orion-runtime-api" }
+orion-runtime-fake = { version = "=0.1.0-dev", path = "crates/orion-runtime-fake" }
+orion-testkit = { version = "=0.1.0-dev", path = "crates/orion-testkit" }
