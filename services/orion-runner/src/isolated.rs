@@ -24,8 +24,15 @@ fn verify() -> io::Result<()> {
         "unexpected slot identity",
     )?;
     let profile = fs::read_to_string("/proc/self/attr/current")?;
+    eprintln!("fixture security label {}", profile.trim());
     require(
-        profile.trim() == "orion-fixture (enforce)",
+        matches!(
+            profile.trim(),
+            "orion-fixture (enforce)"
+                | "orion-fixture//&unconfined (mixed)"
+                | "orion-fixture//&unconfined (enforce)"
+        ) && fs::File::open("/policy-canary")
+            .is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied),
         "fixture profile not enforced",
     )?;
     let status = fs::read_to_string("/proc/self/status")?;

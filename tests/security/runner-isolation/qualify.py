@@ -63,6 +63,8 @@ def install():
     root = ROOT / "root"
     for directory in ["dev", "proc", "sys", "tmp", "run", "etc", "control", "usr", "var"]:
         (root / directory).mkdir(parents=True)
+    (root / "policy-canary").write_text("must be denied by the LSM")
+    (root / "policy-canary").chmod(0o644)
     runner = Path("target/debug/orion-runner")
     shutil.copy2("target/debug/orion-node", ROOT / "orion-node")
     shutil.copy2(runner, root / "orion-runner")
@@ -76,6 +78,8 @@ def install():
     for unit in [NODE, "orion-runner@.service"]:
         shutil.copyfile(Path("deploy/systemd") / unit, SYSTEM / unit)
     run("apparmor_parser", "-a", "deploy/systemd/orion-fixture.apparmor")
+    require("orion-fixture (enforce)" in Path("/sys/kernel/security/apparmor/profiles").read_text().splitlines(),
+            "AppArmor enforcement required")
     ctl("daemon-reload")
 
 
