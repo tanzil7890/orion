@@ -34,3 +34,10 @@ starts disposable fixture processes and verifies cleanup. This is separate
 from the HTTP model. The [Linux qualification guide](docs/security/node-hardening.md)
 explains the separate service and fault tests on disposable GitHub runners.
 The public control path cannot execute guest code.
+
+## Orion Flash
+
+The [Flash qualification guide](docs/compatibility/flash-function.md) covers
+the pinned KVM-only probe, its fixed echo guest, state retention and rewind.
+Run `cargo test --locked -p orion-runtime-flash` for the local checks.
+The hardware job is isolated from the HTTP service and the ordinary node.

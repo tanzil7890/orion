@@ -11,13 +11,13 @@ build reports a version and cannot start a server. There is no public service.
 3. One in-memory writer owns scoped resources, operation history, retry keys
    and the outbox. Requests return a pollable operation after admission.
 4. The reconciler applies the pure state machine and calls a synchronous model.
-   No real guest runs. No data path handles customer commands, secrets, files
+   This HTTP path runs no real guest. No data path handles customer commands, secrets, files
    or external traffic. All records vanish on restart.
 
 | Backend | Availability |
 | --- | --- |
 | Development model | Explicit debug feature, loopback only |
-| Orion Flash | Disabled pending hardware and runtime qualification |
+| Orion Flash | [Fixed KVM guest in CI](docs/compatibility/flash-function.md), no application admission |
 | Orion Light | Disabled pending explicit template qualification |
 | Orion Explore | Disabled pending full Linux isolation tests |
 

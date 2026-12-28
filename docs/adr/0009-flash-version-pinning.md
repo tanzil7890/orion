@@ -6,7 +6,9 @@ published host and guest SDK archives matching one release commit.
 repository ID, upstream commit, registry release IDs, license and SHA-256
 digests. Inspect that public identity for upstream ownership. The builder
 uses ordinary Cargo aliases, retains original package metadata and verifies
-both complete dependency graphs before compiling. Upstream code remains
+both complete dependency graphs before compiling. Exact transitive updates
+come from the reviewed project lock. Update the registry checksums and run
+both policy scans when that selection changes. Upstream code remains
 outside the product workspace and keeps its original attribution. No SDK
 or guest binary is distributed. Redistribution requires license and notice
 review.

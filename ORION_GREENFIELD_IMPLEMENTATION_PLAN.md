@@ -15,8 +15,9 @@
 | --- | --- | --- |
 | 0 · Foundation | Development checks pass. Repository protection and owner decisions remain open | Rust workspace, CI, dependency scans and unsigned manifest |
 | 1 · Modeled lifecycle | Verified in development | Authenticated loopback API, retry safety, state transitions and conformance |
-| 2 · Linux node and runner | In progress | Protocol and disposable process tests pass. Real host isolation remains blocked |
-| 3–15 · Hardware runtime through general availability | Pending | No production backend or measured performance claim |
+| 2 · Linux node and runner | Complete for the development fixture | [20 isolated activations, enforced limits, fault injection and restart recovery](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679) |
+| 3 · Orion Flash | Started. Package 13 verified, 14–15 partial | [KVM guest, stateful calls and independent counters after rewind](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631423113) |
+| 4–15 · Capability brokers through general availability | Pending | No production backend or measured performance claim |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -2973,7 +2974,21 @@ Because no external production users exist, schema corrections are allowed only 
 
 ## Milestone 2 — Node/Runner Boundary and Host Isolation Skeleton
 
-**Progress** · The standalone process harness runs fixtures on Linux. Hardware admission remains disabled. See [remaining host tests](docs/security/node-hardening.md).
+**Complete for the fixed Linux fixture · December 28, 2026.** The
+[qualification run](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679)
+used an ephemeral GitHub-hosted x86-64 VM. This closes packages 11–12
+for the milestone's modeled workload. Production admission remains disabled.
+
+- [x] Steps 1–3. Both peers validate bounded messages, sequence, identity, runtime, resource profile, fixture manifest and policy digests. The broker list is empty.
+- [x] Steps 4–7. The node checks host readiness and the live service identity and quotas. The service manager creates isolated slots before assigning any lease. Separate UIDs, seccomp, AppArmor, private namespaces, a minimal root and hard limits are enforced.
+- [x] Steps 8–9. The runner executes the built-in fixture. The node rejects replay and stale mutations. The runner independently checks the lease and enforces a monotonic hard stop.
+- [x] Steps 10–12. Each slot exits after one assignment. The node verifies removal before clearing ownership. Restart recovery checks the recorded process identity and cgroup. Control values are separate from service diagnostics.
+- [x] Failure suite. The job tests resource exhaustion, an incorrect CPU profile, malformed traffic, node and runner death during activation, stop during execution with a live descendant, expiry with a paused supervisor and successful restart.
+- [x] Cleanup. Ten two-slot cycles verify 20 activations, zero leftover cgroups, sockets or records, plus process, namespace and mount checks during forced failures.
+
+See [host controls and limits](docs/security/node-hardening.md) and
+[the service decision](docs/adr/0008-one-sandbox-per-runner.md). The
+KVM device check runs separately from the fixture, which has no VM device.
 
 ### Goal
 
@@ -3057,6 +3072,17 @@ docs/adr/0008-one-sandbox-per-runner.md
 ---
 
 ## Milestone 3 — Orion Flash Function Runtime Vertical Slice
+
+**In progress · December 28, 2026.** The [audited hardware job](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631423113)
+ran the checked-in guest via a KVM-only service. The pinned build and
+policy checks are separate from normal node and HTTP builds. See [the supported contract](docs/compatibility/flash-function.md).
+
+- [x] Package 13. Pin release 0.20.0, verify both registry archives and the original revision and license, verify the complete consumer locks, test missing-device refusal and execute the guest. Confirm rollback with the development harness.
+- [x] Fixed guest experiment. Validate 1–128 byte echo payloads and a call counter. Reject malformed frames. Confirm retained state across successive calls.
+- [x] In-memory experiment. Create a tenant-empty template, create a second instance, then rewind the first. Confirm the two counters remain independent.
+- [ ] Package 14. Integrate the runtime trait with an approved runner slot, typed errors, per-call interruption, cancellation, bounded streams, trap and flood tests. No external workload routing yet.
+- [ ] Package 15. Verify per-instance nonce and entropy, mutable memory isolation under stress, compatibility and explicit refusal of unsupported snapshot operations.
+- [ ] Package 16. Measure cold and warm paths on a reference host, publish the methodology and qualify regression thresholds. No latency target has been measured.
 
 ### Goal
 
@@ -4232,11 +4258,11 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 8. **In-memory control API vertical slice** — create/get/delete through fake runtime.
 - [x] 9. **Idempotency and optimistic concurrency** — contract tests.
 - [x] 10. **Node-runner protocol framing** — malformed-input tests.
-- [ ] 11. **Runner pool and process isolation** — fake runtime only.
-- [ ] 12. **Cgroup/namespace/fencing lifecycle** — cleanup stress.
-- [ ] 13. **Pinned Orion Flash dependency and self-test** — no user code yet.
-- [ ] 14. **Minimal Orion Flash guest exec** — structured echo.
-- [ ] 15. **Orion Flash snapshot/restore** — clean-state and clone-reseed tests.
+- [x] 11. **Runner pool and process isolation** — fake runtime only.
+- [x] 12. **Cgroup/namespace/fencing lifecycle** — cleanup stress.
+- [x] 13. **Pinned Orion Flash dependency and self-test** — no user code yet.
+- [ ] 14. **Minimal Orion Flash guest exec** — fixed echo verified, runner integration and failure handling pending.
+- [ ] 15. **Orion Flash snapshot/restore** — rewind and counter isolation verified, reseeding and stress tests pending.
 - [ ] 16. **Orion Flash performance baseline** — node-local breakdown.
 - [ ] 17. **Typed capability policy** — deny-by-default.
 - [ ] 18. **Filesystem broker read-only** — path escape tests.
@@ -4843,9 +4869,11 @@ not mark a production gate as passed.
 - [x] Generated v1 inputs, authenticated local API, scoped pagination, idempotency and concurrency tests.
 - [x] Bounded protocol, peer identity, message correlation and stale-command checks.
 - [x] Linux fixture processes, watchdog, recovery journal, crash and repeated teardown tests.
-- [ ] Packages 11–12 remain open for full host isolation, resource accounting and cleanup under enforced quotas.
+- [x] Packages 11–12. Fixed Linux runner isolation, enforcement, fenced activation, crash cleanup and restart recovery.
+- [x] Package 13. Pinned Orion Flash qualification build, negative device check, real KVM guest calls and return to the development model.
+- [ ] Finish packages 14–16, starting with runner integration, bounded output, deadline handling and trap recovery.
 - [ ] Main branch protection, production key management and distribution license decision.
-- [ ] Real guest execution, durable storage, production isolation and performance qualification.
+- [ ] General guest execution, durable storage, production isolation and performance qualification.
 
 See [implementation status and test commands](docs/development/implementation-status.md)
 and the [local API](docs/development/local-api.md). The modeled service is

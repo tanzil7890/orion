@@ -51,6 +51,9 @@ Fixture values travel exclusively in correlated frames.
 | Files | 32 descriptors, 8 MiB per file, zero core size | Hard limits and descriptor exhaustion |
 | Lifetime | 2.5 s lease with 25 ms reserve, independent 20 s service ceiling | Stalled supervisor and exit code 124 |
 
+A [second run](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679)
+confirmed the node refuses a changed CPU quota before writing ownership.
+
 The node journals boot ID, PID, start time, slot and lease before activation.
 Recovery reconciles the fixed record against the host and blocks ambiguous
 ownership. Systemd binds both slots to the node and kills remaining tasks as
