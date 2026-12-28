@@ -1,0 +1,14 @@
+/target/
+.orion/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.img
+*.qcow2
+*.snapshot
+*.log
+.DS_Store
+__pycache__/
