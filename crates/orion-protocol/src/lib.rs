@@ -1,4 +1,6 @@
-//! Orion local control frames. No tenant payloads or host paths on this channel.
+//! Bounded local-only frames for the development fixture and the fixed Flash component.
+#[cfg(target_os = "linux")]
+pub mod flash;
 mod framing;
 mod isolation;
 pub use isolation::*;

@@ -130,7 +130,7 @@ publish = false
             path = json.dumps(str(ROOT / "crates" / package))
             manifest += f'{package} = {{ version = "=0.1.0-dev", path = {path} }}\n'
         manifest += 'getrandom = "=0.4.3"\nserde_json = "=1.0.157"\n'
-        manifest += 'rustix = { version = "=1.1.4", features = ["net","process","time"] }\n'
+        manifest += 'rustix = { version = "=1.1.7", features = ["net","process","time"] }\n'
     (work / "Cargo.toml").write_text(manifest)
     if role == "host":
         # Materialize the reviewed consumer graph, including platform-only

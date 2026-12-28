@@ -3,6 +3,7 @@
 mod benchmark;
 mod checks;
 mod runtime;
+mod worker;
 use engine::{Sandbox, SandboxBuilder};
 use orion_runtime_flash::{Failure, MAX_ECHO, check_platform, request, verify_response};
 use std::process::ExitCode;
@@ -25,6 +26,12 @@ fn qualify() -> Result<(), Failure> {
     check_platform(env!("ORION_SDK_VERSION"))?;
     if !engine::is_hypervisor_present() {
         return Err(Failure::Device);
+    }
+    if std::env::args().nth(1).as_deref() == Some("runner") {
+        return worker::run().map_err(|e| {
+            eprintln!("Worker stopped {:?}", e.kind());
+            Failure::Call
+        });
     }
     if std::env::args().nth(1).as_deref() == Some("benchmark") {
         return benchmark::run().map_err(|_| Failure::Call);
