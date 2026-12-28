@@ -83,6 +83,22 @@ def cargo(work, *args, **env):
         raise SystemExit(f"{work.name} {args[0]} failed, inspect {log.name}")
 
 
+def patched_seed(lock):
+    # Preserve the original binding generator and formatter dependency edges.
+    # Only replace name/version/checksum triples approved in both lock sources.
+    primary = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+    for name, version in PIN["updates"].items():
+        original, = (item for item in tomllib.loads(lock)["package"] if item["name"] == name)
+        updated, = (item for item in primary if item["name"] == name and item["version"] == version)
+        require(original["source"] == updated["source"], "registry mismatch")
+        def identity(entry):
+            return "".join(f'{key} = "{entry[key]}"\n'
+                           for key in ("name", "version", "source", "checksum"))
+        require(lock.count(identity(original)) == 1, "ambiguous seed entry")
+        lock = lock.replace(identity(original), identity(updated))
+    return lock
+
+
 def stage(role, cache):
     work = OUT / role
     (work / "src").mkdir(parents=True, exist_ok=True)
@@ -104,29 +120,42 @@ publish = false
     if role == "host":
         manifest += 'orion-runtime-flash = { version = "=0.1.0-dev", path = ' + json.dumps(str(ADAPTER)) + ' }\n'
     (work / "Cargo.toml").write_text(manifest)
-    (work / "Cargo.lock").write_text(lock)
+    (work / "Cargo.lock").write_text(patched_seed(lock))
     # Metadata resolution runs no dependency build scripts. Verify the entire
     # consumer lock before permitting a frozen compile.
     platform = TARGET if role == "guest" else "x86_64-unknown-linux-gnu"
     cargo(work, "metadata", "--quiet", "--format-version=1", "--filter-platform", platform,
           *(["--offline"] if cache else []))
+    verify_lock(work)
+    entries = tomllib.loads((work / "Cargo.lock").read_text())["package"]
+    require(any(p["name"] == name and p.get("checksum") == spec["archive"] for p in entries),
+            "missing verified root")
+    print(f"PASS {role} archive, revision, license and {len(entries)} locked packages")
+
+
+def verify_lock(work):
+    role = work.name
     path = work / "Cargo.lock"
     sums = (ROOT / "third_party/checksums/flash.sha256").read_text().splitlines()
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     require(f"{digest}  {role}/Cargo.lock" in sums, f"{role} dependency drift {digest}")
-    entries = tomllib.loads(path.read_text())["package"]
-    require(any(p["name"] == name and p.get("checksum") == spec["archive"] for p in entries),
-            "missing verified root")
-    print(f"PASS {role} archive, revision, license and {len(entries)} locked packages")
-    return work
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache", type=Path, help="offline crate archive directory")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--resolve-only", action="store_true")
+    modes.add_argument("--build-only", action="store_true")
     args = parser.parse_args()
-    guest = stage("guest", args.cache)
-    host = stage("host", args.cache)
+    if not args.build_only:
+        for role in ("guest", "host"):
+            stage(role, args.cache)
+    if args.resolve_only:
+        return
+    guest, host = OUT / "guest", OUT / "host"
+    for work in (guest, host):
+        verify_lock(work)
     # Panic locations can embed the builder's absolute paths in the ELF.
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
     flags = (f"{RUSTFLAGS} --remap-path-prefix={home}=/cargo"
