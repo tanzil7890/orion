@@ -4204,36 +4204,36 @@ Do not retrofit attestation as a boolean label without a complete key-release an
 
 This sequence keeps every merge reviewable and avoids a massive initial branch.
 
-1. **Repository contract and governance** — root files, ADR process, `AGENTS.md`.
-2. **Rust workspace and `xtask`** — build, format, lint, unit test.
-3. **CI and dependency policy** — PR checks, Cargo deny, generated drift.
-4. **Core IDs, metadata, errors** — `orion-domain`, `orion-errors`.
-5. **Sandbox and operation state machines** — property tests included.
-6. **Runtime API and fake backend** — first conformance harness.
-7. **OpenAPI/protobuf v1 seed** — generation and breaking checks.
-8. **In-memory control API vertical slice** — create/get/delete through fake runtime.
-9. **Idempotency and optimistic concurrency** — contract tests.
-10. **Node-runner protocol framing** — malformed-input tests.
-11. **Runner pool and process isolation** — fake runtime only.
-12. **Cgroup/namespace/fencing lifecycle** — cleanup stress.
-13. **Pinned Orion Flash dependency and self-test** — no user code yet.
-14. **Minimal Orion Flash guest exec** — structured echo.
-15. **Orion Flash snapshot/restore** — clean-state and clone-reseed tests.
-16. **Orion Flash performance baseline** — node-local breakdown.
-17. **Typed capability policy** — deny-by-default.
-18. **Filesystem broker read-only** — path escape tests.
-19. **Filesystem broker writable overlay** — quota and race tests.
-20. **Network broker allowlist** — SSRF suite.
-21. **Secret broker development provider** — snapshot blocking tests.
-22. **Snapshot manifest and local CAS** — corruption tests.
-23. **Encrypted snapshot round trip** — development KMS adapter.
-24. **PostgreSQL schema and repositories** — tenant scope tests.
-25. **Transactional operation/outbox** — crash/replay tests.
-26. **Single-region scheduler and reservations** — concurrency tests.
-27. **Node registration and activation reconciliation**.
-28. **Regional edge and route tokens**.
-29. **Exec streaming and reconnect**.
-30. **Image/template manifest and builder seed**.
+- [ ] 1. **Repository contract and governance** — root files, ADR process, `AGENTS.md`.
+- [x] 2. **Rust workspace and `xtask`** — build, format, lint, unit test.
+- [x] 3. **CI and dependency policy** — PR checks, Cargo deny, generated drift.
+- [x] 4. **Core IDs, metadata, errors** — `orion-domain`, `orion-errors`.
+- [x] 5. **Sandbox and operation state machines** — property tests included.
+- [x] 6. **Runtime API and fake backend** — first conformance harness.
+- [x] 7. **OpenAPI/protobuf v1 seed** — generation and breaking checks.
+- [x] 8. **In-memory control API vertical slice** — create/get/delete through fake runtime.
+- [x] 9. **Idempotency and optimistic concurrency** — contract tests.
+- [ ] 10. **Node-runner protocol framing** — malformed-input tests.
+- [ ] 11. **Runner pool and process isolation** — fake runtime only.
+- [ ] 12. **Cgroup/namespace/fencing lifecycle** — cleanup stress.
+- [ ] 13. **Pinned Orion Flash dependency and self-test** — no user code yet.
+- [ ] 14. **Minimal Orion Flash guest exec** — structured echo.
+- [ ] 15. **Orion Flash snapshot/restore** — clean-state and clone-reseed tests.
+- [ ] 16. **Orion Flash performance baseline** — node-local breakdown.
+- [ ] 17. **Typed capability policy** — deny-by-default.
+- [ ] 18. **Filesystem broker read-only** — path escape tests.
+- [ ] 19. **Filesystem broker writable overlay** — quota and race tests.
+- [ ] 20. **Network broker allowlist** — SSRF suite.
+- [ ] 21. **Secret broker development provider** — snapshot blocking tests.
+- [ ] 22. **Snapshot manifest and local CAS** — corruption tests.
+- [ ] 23. **Encrypted snapshot round trip** — development KMS adapter.
+- [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
+- [ ] 25. **Transactional operation/outbox** — crash/replay tests.
+- [ ] 26. **Single-region scheduler and reservations** — concurrency tests.
+- [ ] 27. **Node registration and activation reconciliation**.
+- [ ] 28. **Regional edge and route tokens**.
+- [ ] 29. **Exec streaming and reconnect**.
+- [ ] 30. **Image/template manifest and builder seed**.
 
 Continue with the PR 31–62 workbook in Section 37. Do not create one large “finish Orion” change.
 
@@ -4815,4 +4815,17 @@ Stop merging and disable the affected feature if any of these conditions is obse
 
 ## 37.9 Implementation status
 
-Repository initialized. See [current evidence](docs/development/implementation-status.md).
+Checkmarks in section 32 identify verified development work. Work package 1
+still needs repository protection and owner review. Package 3 supplies CI,
+but enforcement on main is a separate hosting setting. The status here does
+not mark a production gate as passed.
+
+- [x] Reproducible Rust build, local commands, CI, dependency policy and development checksums.
+- [x] Typed resources, pure lifecycle transitions and deterministic runtime conformance.
+- [x] Generated v1 inputs, authenticated local API, scoped pagination, idempotency and concurrency tests.
+- [ ] Main branch protection, production key management and distribution license decision.
+- [ ] Real guest execution, durable storage, production isolation and performance qualification.
+
+See [implementation status and test commands](docs/development/implementation-status.md)
+and the [local API](docs/development/local-api.md). The modeled service is
+for development only. All milestones beyond the verified scope remain open.

@@ -5,3 +5,10 @@ just 1.40.0, Python 3.11+ and Buf 1.50.0. From the repository root run `just boo
 The doctor reports presence of prerequisites without modifying the host.
 Run `cargo run --locked -p orion-control -- --version` for the version.
 No database, cloud account, KVM or daemon is required.
+
+Run `just generate` after modifying the HTTP schema, internal descriptors or
+dependencies. Commit updated generated requests and inventory. `just check`
+runs formatting, lint, all development features, tests, docs and drift checks.
+`just production-check` verifies release feature exclusion. See [CI](ci.md)
+for the separate network-dependent security gate. On Linux the additional
+process tests use nonprivileged development hosts.

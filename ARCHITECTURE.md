@@ -1,6 +1,25 @@
 # Orion architecture
 
-This initial repository establishes engineering policy. There are no deployed
-processes, databases, guest execution engines or data paths. Flash, Light and
-Explore are reserved for separate qualification. See [decisions](docs/adr/)
-and [implementation status](docs/development/implementation-status.md).
+The only HTTP process is a development build of `orion-control`. Its release
+build reports a version and cannot start a server. There is no public service.
+
+1. The loopback listener bounds connection count, lifetime, headers and body.
+   One configured development actor is scoped to one project. Health checks
+   reveal only whether the development service is alive and ready.
+2. Generated request structs translate to domain types. Registration admits
+   only `auto` with the immutable `dev.v1` fixture and supported capabilities.
+3. One in-memory writer owns scoped resources, operation history, retry keys
+   and the outbox. Requests return a pollable operation after admission.
+4. The reconciler applies the pure state machine and calls a synchronous model.
+   No real guest runs. No data path handles customer commands, secrets, files
+   or external traffic. All records vanish on restart.
+
+| Backend | Availability |
+| --- | --- |
+| Development model | Explicit debug feature, loopback only |
+| Orion Flash | Disabled pending hardware and runtime qualification |
+| Orion Light | Disabled pending explicit template qualification |
+| Orion Explore | Disabled pending full Linux isolation tests |
+
+See the [decisions](docs/adr/), [API](docs/development/local-api.md)
+and [status](docs/development/implementation-status.md).
