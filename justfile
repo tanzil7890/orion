@@ -22,3 +22,11 @@ check:
 
 run-dev:
     cargo run --locked -q -p orion-control -- --version
+
+security:
+    cargo deny --locked check
+    gitleaks git --redact --no-banner
+
+release-check:
+    cargo build --locked --release -p orion-control
+    python3 tools/ci/manifest.py

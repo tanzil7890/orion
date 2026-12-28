@@ -1,0 +1,26 @@
+name: Orion checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash tools/ci/setup.sh
+      - run: just bootstrap
+      - run: just check
+      - run: just security
+      - run: just release-check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: orion-dev-manifest
+          path: target/development.json
+          if-no-files-found: error

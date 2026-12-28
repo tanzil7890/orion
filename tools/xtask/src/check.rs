@@ -1,5 +1,6 @@
 use super::run;
 pub fn all() -> Result<(), String> {
+    run("python3", &["tools/ci/names.py"])?;
     run("cargo", &["fmt", "--all", "--", "--check"])?;
     run(
         "cargo",
