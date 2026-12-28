@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package orion.v1;
+
+import "orion/v1/common.proto";
+message Sandbox {
+  Metadata metadata = 1;
+  string template_revision = 2;
+  string profile = 3;
+  repeated string required_capabilities = 4;
+  uint32 cpu_millis = 5;
+  uint32 memory_mib = 6;
+  string desired_state = 7;
+  string phase = 8;
+  uint64 observed_generation = 9;
+}

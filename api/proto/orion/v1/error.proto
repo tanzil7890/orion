@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package orion.v1;
+
+message Failure {
+  string code = 1;
+  bool retryable = 2;
+  string request_id = 3;
+}

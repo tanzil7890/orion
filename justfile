@@ -34,3 +34,11 @@ release-check:
 production-check:
     cargo check --locked -p orion-control --release
     python3 tools/ci/release.py
+
+generate:
+    python3 tools/ci/contracts.py write
+    cd api && buf format -w && buf lint && buf build -o ../target/orion-v1.binpb
+
+verify-generated:
+    python3 tools/ci/contracts.py
+    cd api && buf format --exit-code --diff && buf lint && buf build -o ../target/orion-v1.binpb

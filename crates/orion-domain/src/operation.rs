@@ -4,9 +4,13 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    #[serde(rename = "sandbox.create")]
     Create,
+    #[serde(rename = "sandbox.hibernate")]
     Hibernate,
+    #[serde(rename = "sandbox.resume")]
     Resume,
+    #[serde(rename = "sandbox.delete")]
     Delete,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

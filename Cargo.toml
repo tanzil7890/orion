@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/orion-api-types",
     "crates/orion-testkit",
     "crates/orion-runtime-fake",
     "crates/orion-runtime-api",
@@ -38,3 +39,4 @@ orion-state-machine = { version = "=0.1.0-dev", path = "crates/orion-state-machi
 orion-runtime-api = { version = "=0.1.0-dev", path = "crates/orion-runtime-api" }
 orion-runtime-fake = { version = "=0.1.0-dev", path = "crates/orion-runtime-fake" }
 orion-testkit = { version = "=0.1.0-dev", path = "crates/orion-testkit" }
+orion-api-types = { version = "=0.1.0-dev", path = "crates/orion-api-types" }
