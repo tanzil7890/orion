@@ -1,0 +1,25 @@
+[package]
+name = "orion-runner"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "orion-runner"
+path = "src/main.rs"
+required-features = ["dev-fake"]
+
+[features]
+default = []
+dev-fake = ["dep:orion-runtime-fake"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+orion-protocol.workspace = true
+orion-domain.workspace = true
+orion-runtime-api.workspace = true
+orion-runtime-fake = { workspace = true, optional = true }
+orion-errors.workspace = true

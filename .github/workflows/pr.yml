@@ -17,6 +17,7 @@ jobs:
       - run: bash tools/ci/setup.sh
       - run: just bootstrap
       - run: just check
+      - run: just runner-smoke
       - run: just production-check
       - run: just security
       - run: just release-check

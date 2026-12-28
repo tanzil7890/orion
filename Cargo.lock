@@ -392,6 +392,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-node"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "orion-protocol",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
 name = "orion-protocol"
 version = "0.1.0-dev"
 dependencies = [
@@ -400,6 +411,18 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "orion-runner"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "orion-protocol",
+ "orion-runtime-api",
+ "orion-runtime-fake",
+ "rustix",
 ]
 
 [[package]]

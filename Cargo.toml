@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
+    "services/orion-runner",
+    "services/orion-node",
     "crates/orion-protocol",
     "crates/orion-application",
     "crates/orion-api-types",

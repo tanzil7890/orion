@@ -1,0 +1,21 @@
+[package]
+name = "orion-node"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+dev-fake = ["dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
+
+[dependencies]
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+orion-domain = { workspace = true, optional = true }
+orion-errors = { workspace = true, optional = true }
+orion-protocol = { workspace = true, optional = true }

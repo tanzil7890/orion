@@ -52,3 +52,7 @@ dev-fake:
 test-contract:
     cargo build --locked -q -p orion-control --features dev-fake
     python3 tests/contract/http_test.py
+
+runner-smoke:
+    cargo build --locked -p orion-node -p orion-runner --features dev-fake
+    target/debug/orion-node dev-smoke
