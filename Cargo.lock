@@ -101,6 +101,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-state-machine"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "serde",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

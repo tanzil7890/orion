@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/orion-state-machine",
     "crates/orion-domain",
     "crates/orion-errors",
     "services/orion-control",
@@ -28,5 +29,6 @@ debug = "line-tables-only"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v7"] }
-orion-domain = { path = "crates/orion-domain" }
-orion-errors = { path = "crates/orion-errors" }
+orion-domain = { version = "=0.1.0-dev", path = "crates/orion-domain" }
+orion-errors = { version = "=0.1.0-dev", path = "crates/orion-errors" }
+orion-state-machine = { version = "=0.1.0-dev", path = "crates/orion-state-machine" }
