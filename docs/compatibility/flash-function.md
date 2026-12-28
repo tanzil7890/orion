@@ -24,7 +24,9 @@ development server still uses the original lifecycle model.
    after populating the full dependency cache. Inspect manifests, locks
    and logs under `target/flash`. Never run the guest ELF on the host.
 4. The [hardware workflow](../../.github/workflows/orion-isolation.yml)
-   runs on a fresh hosted Ubuntu 26.04 VM. Its read-only GitHub CLI step
+   runs on a fresh hosted Ubuntu 26.04 VM. Once merged, use **Actions →
+   Orion isolated Linux qualification → Run workflow** on `main`.
+   Its read-only GitHub CLI step
    resolves the public repository ID. Separate audit steps verify the
    temporary guest and host graphs before frozen release compilation.
    A missing device must produce refusal. The positive KVM probe runs the

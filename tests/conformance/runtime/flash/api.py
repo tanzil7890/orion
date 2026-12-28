@@ -83,8 +83,8 @@ def request(path, body=None, status=200, method=None, token=TOKEN, etag=None, ke
         response = client.getresponse()
         data = json.loads(response.read())
         assert response.status in (status if isinstance(status, tuple) else (status,)), (
-            path, response.status, data.get("error", {}).get("code"))
-        if "error" in data:
+            path, response.status, (data.get("error") or {}).get("code"))
+        if response.status >= 400:
             assert response.headers["X-Orion-Request-ID"] == data["error"]["request_id"]
         return data, response.headers
     finally:

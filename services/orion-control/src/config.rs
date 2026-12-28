@@ -82,8 +82,15 @@ fn fail_closed() {
         ("ORION__CONTROL__TOKEN".into(), "a".repeat(32)),
     ]);
     assert!(parse(config.clone()).is_ok());
+    let mut flash = config.clone();
+    flash.insert("ORION__CONTROL__RUNTIME".into(), "flash".into());
+    assert_eq!(
+        parse(flash).is_ok(),
+        cfg!(all(target_os = "linux", feature = "dev-flash"))
+    );
     for (k, v) in [
         ("ORION__UNKNOWN", "true"),
+        ("ORION__CONTROL__RUNTIME", "fallback"),
         ("ORION__ENVIRONMENT", "production"),
         ("ORION__CONTROL__TOKEN", "x"),
         ("ORION__CONTROL__LISTEN_ADDR", "0.0.0.0:8080"),

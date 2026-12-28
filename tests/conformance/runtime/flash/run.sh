@@ -60,6 +60,8 @@ if [[ "${1:-}" == --measure ]]; then
   sudo -n install -m 0444 target/flash/guest/target/x86_64-unknown-none/release/orion-flash-guest "$root/image"
   {
     uname -srm
+    findmnt -n -o SOURCE,FSTYPE -T target/flash
+    python3 tools/benchmark/stage_flash.py
     grep -m1 'model name' /proc/cpuinfo
     grep -m1 '^microcode' /proc/cpuinfo || echo 'microcode unavailable'
     lscpu | grep -E '^(CPU\(s\)|Thread|Socket|NUMA|Hypervisor)'
