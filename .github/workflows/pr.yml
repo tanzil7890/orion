@@ -2,7 +2,7 @@ name: Orion checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, work/orion-isolation-flash]
 permissions:
   contents: read
 jobs:

@@ -31,6 +31,7 @@ A separate development command starts `orion-node` and disposable
 activation a dedicated process. A private journal records the lease and
 process identity before dispatch. The runner clears ambient configuration,
 limits open descriptors and file output, and enforces the lease deadline.
-The control API still uses the in-process model. Joining these paths for
-untrusted workloads requires [host isolation](docs/security/node-hardening.md).
+The control API still uses the in-process model. The [isolated profile](docs/security/node-hardening.md) uses two fixed,
+single-use service instances with separate UIDs, namespaces and cgroups.
+Only fixed fixtures enter this path. Production admission remains disabled.
 See the [protocol](docs/architecture/node-runner.md).

@@ -31,5 +31,6 @@ client example. The model cannot execute user code and loses state on exit.
 
 On a non-root Linux account with local Unix socket support, `just test-runner`
 starts disposable fixture processes and verifies cleanup. This is separate
-from the HTTP model. The [host checklist](docs/security/node-hardening.md)
-describes the remaining isolation work. Hardware-backed execution is disabled.
+from the HTTP model. The [Linux qualification guide](docs/security/node-hardening.md)
+explains the separate service and fault tests on disposable GitHub runners.
+The public control path cannot execute guest code.

@@ -100,7 +100,9 @@ def clean():
 
 def start(fault=""):
     require(clean(), "dirty host before start")
-    ctl("reset-failed", *UNITS, check=False)
+    failed = [u for u in UNITS if prop(u, "ActiveState") == "failed"]
+    if failed:
+        ctl("reset-failed", *failed)
     (ROOT / "fault").write_text(f"ORION_FAULT={fault}\n")
     ctl("start", NODE)
 
@@ -168,6 +170,15 @@ def read_values(file):
 def resource_limits():
     start("resources")
     barrier("resources")
+    group = CGROUP / SLOTS[0]
+    actual = {key: (group / key).read_text().strip() for key in
+              ["cpu.max", "memory.max", "pids.max", "io.max"]}
+    require(actual["cpu.max"] == f"{CONFIG['cpu_millis'] * 100} 100000", "CPU quota")
+    require(int(actual["memory.max"]) == CONFIG["memory_mib"] * 1024**2, "memory quota")
+    require(int(actual["pids.max"]) == CONFIG["tasks"], "task quota")
+    require(all(f"{d}bps={CONFIG['bytes_per_second']}" in actual["io.max"].split()
+                for d in ("r", "w")), "I/O quota")
+    print("Enforced cgroup profile", actual)
     require(read_values("cpu.stat")["nr_throttled"] > 0, "no CPU throttling")
     require(read_values("pids.events")["max"] > 0, "no task throttling")
     pids = [int(prop(unit, "MainPID")) for unit in SLOTS]
@@ -232,13 +243,34 @@ def malformed():
     print("PASS oversized runner reply quarantined, healthy slot served")
 
 
+def wrong_profile():
+    dropin = SYSTEM / (SLOTS[0] + ".d") / "mismatch.conf"
+    dropin.write_text("[Service]\nCPUQuota=5%\n")
+    ctl("daemon-reload")
+    try:
+        start()
+        finish()
+        require(prop(NODE, "Result") != "success" and "refused: cpu.max" in events(NODE),
+                "node admitted a different resource profile")
+        require(not JOURNAL.exists(), "dispatched before validating cgroup")
+        print("PASS mismatched service profile refused before activation")
+    finally:
+        dropin.unlink()
+        ctl("daemon-reload")
+
+
 def main():
     install()
     try:
         for _ in range(10):
             cycle()
+        log = run("journalctl", "-u", NODE, "-o", "cat", "--no-pager")
+        for slot in ("A","B"):
+            require(log.count(f"isolated slot {slot} completed [0,1,2], fenced and released") == 10,
+                    "expected 10 confirmations per slot")
         print("PASS 20 isolated activations with zero residual cgroups, sockets or records")
         resource_limits()
+        wrong_profile()
         malformed()
         crash("activation", "kill-runner")
         crash("activation", "kill-node")
