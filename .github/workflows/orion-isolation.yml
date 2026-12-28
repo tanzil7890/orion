@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           uname -srm
-          systemd --version
+          systemctl --version
           test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
           cat /sys/fs/cgroup/cgroup.controllers
           findmnt -n -o SOURCE,FSTYPE /
