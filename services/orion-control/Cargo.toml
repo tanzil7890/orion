@@ -9,9 +9,12 @@ workspace = true
 
 [features]
 default = []
-dev-fake = ["dep:hyper","dep:hyper-util","dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
+dev-flash = ["dev-fake","dep:orion-node"]
+dev-fake = ["dep:orion-runtime-api","dep:hyper","dep:hyper-util","dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+orion-runtime-api = { workspace = true, optional = true }
+orion-node = { path = "../orion-node", version = "=0.1.0-dev", features=["dev-flash"], optional=true }
 orion-application = {workspace = true, optional = true}
 orion-domain = {workspace = true, optional = true}
 orion-errors = {workspace = true, optional = true}

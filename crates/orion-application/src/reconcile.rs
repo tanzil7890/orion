@@ -13,7 +13,7 @@ impl<B: Backend> Control<B> {
         Ok(())
     }
 
-    /// One bounded in-memory turn. The backend is synchronous and does no I/O.
+    /// One bounded turn. The caller runs synchronous backends on a blocking worker.
     /// An uncertain effect is inspected and never executed a second time.
     pub fn reconcile(&mut self, now: u64, monotonic_ms: u64) -> Result<bool> {
         let Some(job) = self.outbox.front().copied() else {
@@ -91,5 +91,22 @@ impl<B: Backend> Control<B> {
             .lifecycle = state;
         self.outbox.pop_front();
         Ok(true)
+    }
+}
+
+impl<B: Backend> Control<B> {
+    /// Mark an observed worker loss without reviving a deleting generation.
+    pub fn observe_loss(&mut self, scope: Scope, id: SandboxId, now: u64) -> Result<()> {
+        let sb = self.resources.get_mut(&(scope, id)).ok_or(Code::NotFound)?;
+        let state = &sb.lifecycle;
+        if state.desired_state == Desired::Running && state.status.phase == Phase::Ready {
+            sb.lifecycle = state.fail(
+                state.metadata.generation,
+                state.fence,
+                Code::Unavailable,
+                now,
+            )?;
+        }
+        Ok(())
     }
 }

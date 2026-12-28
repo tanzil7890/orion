@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "linux", feature = "dev-flash"))]
+mod flash;
 use crate::bootstrap::{App, log, now};
 use axum::{
     Json,
@@ -11,6 +13,7 @@ use orion_api_types::CreateSandbox;
 use orion_application::{Mutation, ReadStore};
 use orion_domain::*;
 use orion_errors::{Code, PublicError, Result};
+use orion_runtime_api::Backend;
 use serde::Deserialize;
 use serde_json::json;
 use std::{convert::Infallible, sync::Arc};
@@ -70,8 +73,8 @@ fn version(headers: &HeaderMap) -> Result<ResourceVersion> {
     }
     Ok(v)
 }
-pub async fn handle(
-    app: Arc<App>,
+pub async fn handle<B: Backend + 'static>(
+    app: Arc<App<B>>,
     req: Request<Incoming>,
 ) -> std::result::Result<Response, Infallible> {
     let id = single(req.headers(), "x-orion-request-id")
@@ -103,12 +106,22 @@ pub async fn handle(
     log(id, "request", response.status().as_u16());
     Ok(response)
 }
-async fn dispatch(app: &App, req: Request<Incoming>) -> Result<Response> {
+async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Response> {
     let (parts, body) = req.into_parts();
     let path = parts.uri.path();
     if parts.method == Method::GET && matches!(path, "/health/live" | "/health/ready") {
         if path == "/health/ready" && app.store.is_poisoned() {
             return Err(Code::Unavailable);
+        }
+        #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+        if let Some(pool) = &app.flash {
+            if path == "/health/ready" && !pool.ready() {
+                return Err(Code::Unavailable);
+            }
+            return Ok(
+                Json(json!({"status":"ok","mode":"flash","spares":pool.capacity()}))
+                    .into_response(),
+            );
         }
         return Ok(Json(json!({"status":"ok","mode":"development"})).into_response());
     }
@@ -130,6 +143,21 @@ async fn dispatch(app: &App, req: Request<Incoming>) -> Result<Response> {
         .await
         .map_err(|_| Code::PayloadTooLarge)?;
     let create = parts.method == Method::POST && tail == ["sandboxes"];
+    #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+    if let Some(pool) = &app.flash {
+        if parts.method == Method::POST && !create {
+            return flash::route(pool, scope, tail, &parts.headers, &data).await;
+        }
+        if parts.method == Method::GET && matches!(tail, ["sandboxes", ..]) {
+            let lost = pool.lost(scope);
+            if !lost.is_empty() {
+                let mut store = app.store.lock().map_err(|_| Code::Unavailable)?;
+                for id in lost {
+                    store.observe_loss(scope, id, now())?;
+                }
+            }
+        }
+    }
     if !create && !data.is_empty() {
         return Err(Code::InvalidArgument);
     }
@@ -173,6 +201,15 @@ async fn dispatch(app: &App, req: Request<Incoming>) -> Result<Response> {
             }
             let wire: CreateSandbox =
                 serde_json::from_slice(&data).map_err(|_| Code::InvalidArgument)?;
+            #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+            if app.flash.is_some()
+                && (
+                    wire.resource_limits.cpu_millis,
+                    wire.resource_limits.memory_mib,
+                ) != (1000, 384)
+            {
+                return Err(Code::UnsupportedCapability);
+            }
             Mutation::Create(wire.try_into()?)
         }
         (&Method::DELETE, ["sandboxes", id]) => Mutation::Change {

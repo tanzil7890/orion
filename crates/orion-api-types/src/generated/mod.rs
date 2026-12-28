@@ -40,3 +40,17 @@ pub struct CreateSandbox {
     #[serde(default)]
     pub labels: std::collections::BTreeMap<String, String>,
 }
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct FlashExec {
+    pub exec_id: String,
+    pub function: String,
+    pub input: String,
+    pub max_bytes: u32,
+    pub timeout_ms: u32,
+}
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct FlashRewind {
+    pub exec_id: String,
+}

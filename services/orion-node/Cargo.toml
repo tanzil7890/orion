@@ -9,6 +9,7 @@ workspace = true
 
 [features]
 default = []
+dev-flash = ["dev-fake","dep:orion-runtime-api"]
 dev-fake = ["dep:serde", "dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
 
 [dependencies]
@@ -17,6 +18,7 @@ serde = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
+orion-runtime-api = { workspace = true, optional = true }
 orion-domain = { workspace = true, optional = true }
 orion-errors = { workspace = true, optional = true }
 orion-protocol = { workspace = true, optional = true }

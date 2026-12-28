@@ -86,7 +86,14 @@ jobs:
       - name: Build the verified guest and host offline
         run: python3 -u tests/conformance/runtime/flash/build.py --build-only
       - name: Verify refusal, two stateful calls, rewind and teardown
-        run: bash tests/conformance/runtime/flash/run.sh --benchmark
+        run: bash tests/conformance/runtime/flash/run.sh
+      - name: Qualify authenticated Flash API on two isolated slots
+        if: runner.environment == 'github-hosted'
+        run: |
+          cargo build --locked -p orion-control --features dev-flash
+          sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/conformance/runtime/flash/api.py
+      - name: Measure resident and staged guest paths across 21000 lifecycles
+        run: bash tests/conformance/runtime/flash/run.sh --measure
       - name: Confirm the original development path still works
         run: |
           cargo build --locked -p orion-node -p orion-runner --features dev-fake

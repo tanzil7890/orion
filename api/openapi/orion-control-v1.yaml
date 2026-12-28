@@ -3,7 +3,7 @@
   "info": {
     "title": "Orion local control API",
     "version": "1.0.0-dev",
-    "description": "Development model only. Body limit 16384 bytes. Only auto with dev.v1 is admitted."
+    "description": "Local development only. Default dev.v1 model or opt-in flash.v1 with 1000 CPU millis and 384 MiB. Body limit 16384 bytes."
   },
   "security": [
     {
@@ -393,6 +393,179 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/sandboxes/{sandbox_id}/execs": {
+      "post": {
+        "operationId": "execFlash",
+        "description": "Flash qualification only. Unique request IDs are single use within a lease. Cancellation retires the runner.",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sbx_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlashResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlashExec"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/sandboxes/{sandbox_id}:rewind": {
+      "post": {
+        "operationId": "rewindFlash",
+        "description": "Flash qualification only. Unique request IDs are single use within a lease. Cancellation retires the runner.",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sbx_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlashResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlashRewind"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/sandboxes/{sandbox_id}/execs/{exec_id}:cancel": {
+      "post": {
+        "operationId": "cancelFlash",
+        "description": "Flash qualification only. Unique request IDs are single use within a lease. Cancellation retires the runner.",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sbx_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "exec_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancellation requested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlashCancel"
                 }
               }
             }
@@ -846,6 +1019,109 @@
           "error"
         ],
         "additionalProperties": false
+      },
+      "FlashExec": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exec_id",
+          "function",
+          "input",
+          "max_bytes",
+          "timeout_ms"
+        ],
+        "properties": {
+          "exec_id": {
+            "type": "string",
+            "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "function": {
+            "type": "string",
+            "enum": [
+              "echo",
+              "read",
+              "increment",
+              "fixture",
+              "fail",
+              "identity",
+              "trap",
+              "spin",
+              "flood"
+            ]
+          },
+          "input": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "1–128 UTF-8 bytes for echo, empty for other functions."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3000
+          }
+        }
+      },
+      "FlashRewind": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exec_id"
+        ],
+        "properties": {
+          "exec_id": {
+            "type": "string",
+            "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "FlashResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exec_id",
+          "stdout",
+          "stderr",
+          "exit_code"
+        ],
+        "properties": {
+          "exec_id": {
+            "type": "string",
+            "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      },
+      "FlashCancel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exec_id",
+          "cancel_requested"
+        ],
+        "properties": {
+          "exec_id": {
+            "type": "string",
+            "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          }
+        }
       }
     }
   }
