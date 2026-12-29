@@ -2,6 +2,7 @@
 resolver = "3"
 default-members = ["services/orion-control", "services/orion-node"]
 members = [
+    "crates/orion-policy",
     "services/orion-runner",
     "services/orion-node",
     "crates/orion-protocol",
@@ -55,3 +56,7 @@ hyper = { version = "1", features = ["http1","server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 orion-protocol = { version = "=0.1.0-dev", path = "crates/orion-protocol" }
 rustix = { version = "1.1", features=["net","process","fs","thread","time"] }
+ring = "0.17.14"
+hex = "0.4.3"
+tempfile = "3"
+orion-policy = { version = "=0.1.0-dev", path = "crates/orion-policy" }

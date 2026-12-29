@@ -75,6 +75,7 @@ impl Session {
             return Err(Code::DeadlineExceeded);
         }
         let cmd = Command {
+            proof: None,
             lease: self.lease,
             expires: self.expires,
             deadline: now + timeout,

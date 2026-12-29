@@ -27,16 +27,78 @@ impl Hello {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grant {
+    Read,
+    Write,
+    Fetch,
+    Tool,
+    Secret,
+    Checkpoint,
+    Module,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proof {
+    pub policy_digest: String,
+    pub signature: String,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Create,
-    Exec { component: String, limit: usize },
+    Hibernate,
+    Resume,
+    Capability {
+        grant: Grant,
+        input: String,
+        limit: usize,
+    },
+    Module {
+        wasm: String,
+        arg: i32,
+        limit: usize,
+    },
+    Exec {
+        component: String,
+        limit: usize,
+    },
     Rewind,
     Terminate,
 }
 impl Action {
+    pub fn grant(&self) -> Option<Grant> {
+        match self {
+            Self::Hibernate | Self::Resume => Some(Grant::Checkpoint),
+            Self::Capability { grant, .. } => Some(*grant),
+            Self::Module { .. } => Some(Grant::Module),
+            _ => None,
+        }
+    }
     pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Module { wasm, limit, .. }
+                if !(16..=4096).contains(&wasm.len())
+                    || !wasm.len().is_multiple_of(2)
+                    || !wasm.bytes().all(|c| c.is_ascii_hexdigit())
+                    || !(1..=256).contains(limit) =>
+            {
+                return Err(Code::InvalidArgument);
+            }
+            Self::Capability {
+                grant,
+                input,
+                limit,
+            } if matches!(grant, Grant::Module | Grant::Checkpoint)
+                || input.len() > 2048
+                || !(1..=2048).contains(limit) =>
+            {
+                return Err(Code::InvalidArgument);
+            }
+            _ => {}
+        }
         if let Self::Exec { component, limit } = self {
             if !(1..=256).contains(limit) {
                 return Err(Code::InvalidArgument);
@@ -53,7 +115,10 @@ impl Action {
         Ok(())
     }
     pub fn limit(&self) -> usize {
-        if let Self::Exec { limit, .. } = self {
+        if let Self::Exec { limit, .. }
+        | Self::Capability { limit, .. }
+        | Self::Module { limit, .. } = self
+        {
             *limit
         } else {
             0
@@ -69,11 +134,13 @@ pub struct Command {
     pub sequence: u64,
     pub id: RequestId,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<Proof>,
 }
 impl Command {
     pub fn check(&self, owner: Option<(Lease, u64)>, sequence: u64, now: u64) -> Result<()> {
         if self.sequence != sequence
-            || (owner.is_none() != matches!(self.action, Action::Create))
+            || (owner.is_none() != matches!(self.action, Action::Create | Action::Resume))
             || owner.is_some_and(|prev| prev != (self.lease, self.expires))
         {
             return Err(Code::StaleFence);
@@ -84,6 +151,9 @@ impl Command {
             || self.deadline > now.saturating_add(3000)
         {
             return Err(Code::DeadlineExceeded);
+        }
+        if self.action.grant().is_some() && self.proof.is_none() {
+            return Err(Code::Forbidden);
         }
         self.action.validate()
     }
@@ -147,6 +217,7 @@ mod tests {
             fence: Fence::FIRST,
         };
         let cmd = Command {
+            proof: None,
             lease,
             expires: 1020,
             deadline: 120,

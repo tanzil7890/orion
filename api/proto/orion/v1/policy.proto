@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package orion.v1;
+
+enum Grant {
+  GRANT_UNSPECIFIED = 0;
+  GRANT_READ = 1;
+  GRANT_WRITE = 2;
+  GRANT_FETCH = 3;
+  GRANT_TOOL = 4;
+  GRANT_SECRET = 5;
+  GRANT_CHECKPOINT = 6;
+  GRANT_MODULE = 7;
+}
+
+message CapabilityPolicy {
+  uint32 version = 1;
+  uint64 revision = 2;
+  string project = 3;
+  repeated Grant grants = 4;
+  string host = 5;
+  repeated string addresses = 6;
+  uint32 port = 7;
+  string tool_digest = 8;
+}
+
+message SignedPolicy {
+  CapabilityPolicy policy = 1;
+  bytes digest = 2;
+  bytes signature = 3;
+}
