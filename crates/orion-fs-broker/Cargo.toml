@@ -1,0 +1,15 @@
+[package]
+name = "orion-fs-broker"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-errors.workspace = true
+orion-policy.workspace = true
+rustix.workspace = true
+[dev-dependencies]
+tempfile.workspace = true

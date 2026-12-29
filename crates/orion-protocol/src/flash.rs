@@ -267,3 +267,6 @@ mod tests {
         assert_ne!(hello, Hello::current());
     }
 }
+#[cfg(test)]
+#[path = "../../../tools/protocol-fuzzer/mutations.rs"]
+mod mutations;

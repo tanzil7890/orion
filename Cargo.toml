@@ -2,6 +2,10 @@
 resolver = "3"
 default-members = ["services/orion-control", "services/orion-node"]
 members = [
+    "crates/orion-exec",
+    "crates/orion-secret-broker",
+    "crates/orion-net-broker",
+    "crates/orion-fs-broker",
     "crates/orion-policy",
     "services/orion-runner",
     "services/orion-node",
@@ -60,3 +64,7 @@ ring = "0.17.14"
 hex = "0.4.3"
 tempfile = "3"
 orion-policy = { version = "=0.1.0-dev", path = "crates/orion-policy" }
+orion-fs-broker = { version = "=0.1.0-dev", path = "crates/orion-fs-broker" }
+orion-net-broker = { version = "=0.1.0-dev", path = "crates/orion-net-broker" }
+orion-secret-broker = { version = "=0.1.0-dev", path = "crates/orion-secret-broker" }
+orion-exec = { version = "=0.1.0-dev", path = "crates/orion-exec" }

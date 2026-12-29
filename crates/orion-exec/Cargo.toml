@@ -1,0 +1,17 @@
+[package]
+name = "orion-exec"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-errors.workspace = true
+orion-policy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+[dev-dependencies]
+orion-domain.workspace = true
+tempfile.workspace = true
