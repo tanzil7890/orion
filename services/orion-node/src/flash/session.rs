@@ -90,6 +90,13 @@ impl Session {
         } else if cmd.action.grant().is_some() || matches!(cmd.action, Action::Discard) {
             return Err(Code::UnsupportedCapability);
         }
+        if serde_json::to_vec(&cmd)
+            .map_err(|_| Code::InvalidArgument)?
+            .len()
+            > orion_protocol::MAX_FRAME
+        {
+            return Err(Code::PayloadTooLarge);
+        }
         let stream = self.stream.try_clone().map_err(|_| Code::Unavailable)?;
         let mut channel = Channel::new(
             stream,

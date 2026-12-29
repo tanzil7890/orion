@@ -1,0 +1,43 @@
+[Unit]
+Description=Orion project capability broker
+
+[Service]
+Type=exec
+User=orion-flash-broker
+Group=orion-flash
+ExecStart=/run/orion-flash-config/orion-broker
+RuntimeDirectory=orion-broker
+RuntimeDirectoryMode=0750
+StateDirectory=orion-broker
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateIPC=yes
+ProtectControlGroups=strict
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @privileged @reboot @swap @raw-io @debug @keyring @obsolete
+LimitCORE=0
+LimitNOFILE=128
+LimitFSIZE=50M
+MemoryMax=384M
+MemorySwapMax=0
+TasksMax=12
+CPUQuota=100%
+RuntimeMaxSec=180s
+KillMode=control-group

@@ -21,6 +21,7 @@ struct Sign {
 }
 
 pub struct Calls {
+    dir: std::path::PathBuf,
     files: Mount,
     tools: orion_exec::Registry,
     provider: Provider,
@@ -31,10 +32,19 @@ impl Calls {
         SystemRandom::new()
             .fill(&mut dev)
             .map_err(|_| Code::Unavailable)?;
+        let mut provider = Provider::development(dev, expires);
+        if dir
+            .join("revoked")
+            .try_exists()
+            .map_err(|_| Code::Unavailable)?
+        {
+            provider.revoke()
+        }
         Ok(Self {
+            dir: dir.to_owned(),
             files: Mount::open(&dir.join("files"), policy.authorize(Grant::Write).is_ok())?,
             tools: orion_exec::Registry::default(),
-            provider: Provider::development(dev, expires),
+            provider,
         })
     }
     pub fn barrier(&self) -> Result<()> {
@@ -74,6 +84,10 @@ impl Calls {
             Grant::Tool => self.tools.run(p, input, *limit, end)?,
             Grant::Secret if input == "revoke" => {
                 self.provider.revoke();
+                std::fs::File::create(self.dir.join("revoked"))
+                    .and_then(|f| f.sync_all())
+                    .map_err(|_| Code::OutcomeUnknown)?;
+                crate::store::sync(&self.dir)?;
                 String::new()
             }
             Grant::Secret => {
