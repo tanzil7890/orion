@@ -61,6 +61,9 @@ discard the in-memory model.
 ## Flash development API
 
 The [Flash qualification guide](../compatibility/flash-function.md) covers
-the separate Linux profile and three additional authenticated POST routes.
+the original Linux profile and three additional authenticated POST routes.
+The [Flash v2 guide](../security/capability-model.md) documents the opt-in
+`/calls` route and same-host hibernate and resume. Both require a signed
+policy. The development model has no broker access.
 A request for `flash.v1` never falls back to the model. Keep the development
 token local and discard all state after the test.

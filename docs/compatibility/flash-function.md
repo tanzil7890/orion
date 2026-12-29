@@ -1,10 +1,10 @@
 # Orion Flash function runtime
 
-Flash runs a fixed Rust guest in an x86-64 KVM sandbox. An authenticated
-loopback API creates instances from a tenant-empty template and preserves
-state until rewind or disposal. No arbitrary code, shell, file, network,
-secret, browser or durable snapshot operation is registered. The default
-development server still uses the original lifecycle model.
+Flash uses an x86-64 KVM guest and an authenticated loopback API. The
+`flash.v1` contract runs built-in functions, retains state and supports
+rewind. The [Flash v2 operator guide](../security/capability-model.md)
+covers customer WebAssembly, broker calls and persistent guest state.
+The default development server still uses the original lifecycle model.
 
 ## Reproduce the qualification
 
@@ -31,19 +31,20 @@ development server still uses the original lifecycle model.
    temporary guest and host graphs before frozen release compilation.
    A missing device must produce refusal. The positive KVM probe runs the
    shared backend suites, adversarial fixtures, clone and rewind tests.
-5. CI builds `cargo build --locked -p orion-control --features dev-flash`.
+5. CI builds `cargo build --locked -p orion-control -p orion-broker --features dev-flash`.
    The [HTTP test](../../tests/conformance/runtime/flash/api.py) provisions
    fixed service accounts and the AppArmor policy only on a disposable host.
    The control unit selects `ORION__ENVIRONMENT=development` and
    `ORION__CONTROL__RUNTIME=flash`. A random token stays in a root-only
    file outside the worker root. The test starts and stops the services,
-   kills one runner, checks cleanup and removes the credential file.
+   kills one runner, checks cleanup and then switches to `flash-brokered`
+   for the v2 round trip. It removes its temporary credentials on exit.
    Never run this provisioning script against a shared machine.
 6. Review the [performance record](../benchmarks/flash-baseline.md) and
    the subsequent development smoke test. To roll back, discard the CI VM,
    unset the runtime selector and use `just dev-fake`. No migration is needed.
 
-## Exercise the API
+## Exercise the original flash.v1 API
 
 Use the existing project-scoped bearer token and JSON content type.
 The base collection is `/v1/projects/{project_id}/sandboxes`. Check
@@ -100,7 +101,7 @@ The worker only calls the embedded component. The versioned input is a
 one-byte version, opcode, length and payload. The return includes a version,
 exit code, two byte counts and the corresponding bytes. The host validates
 the bounded fixture result after SDK decoding. This is a unary interface.
-General streaming, arbitrary guests and durable recovery remain closed.
+The v1 route rejects customer modules and durable recovery.
 
 Malformed inputs return 400, duplicate command IDs or simultaneous calls
 409, incompatible requests 422, and output overflow 429. A trap returns

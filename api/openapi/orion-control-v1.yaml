@@ -3,7 +3,7 @@
   "info": {
     "title": "Orion local control API",
     "version": "1.0.0-dev",
-    "description": "Local development only. Default dev.v1 model or opt-in flash.v1 with 1000 CPU millis and 384 MiB. Body limit 16384 bytes."
+    "description": "Local development only. Default dev.v1 model or opt-in flash.v1 and flash.v2 with 1000 CPU millis and 384 MiB. Body limit 16384 bytes."
   },
   "security": [
     {
@@ -582,6 +582,64 @@
           }
         }
       }
+    },
+    "/v1/projects/{project_id}/sandboxes/{sandbox_id}/calls": {
+      "post": {
+        "operationId": "callFlash",
+        "description": "Signed flash.v2 only. Module output limit is 256 bytes. Capability calls require the matching project grant.",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "sandbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sbx_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlashResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlashCall"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1120,6 +1178,56 @@
           },
           "cancel_requested": {
             "type": "boolean"
+          }
+        }
+      },
+      "FlashCall": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exec_id",
+          "operation",
+          "input",
+          "max_bytes",
+          "timeout_ms"
+        ],
+        "properties": {
+          "exec_id": {
+            "type": "string",
+            "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "input": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Hex Wasm up to 2048 bytes for module. UTF-8 up to 2048 bytes for broker calls. See docs/security/capability-model.md."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2048
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3000
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "fetch",
+              "tool",
+              "secret",
+              "module"
+            ]
+          },
+          "arg": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "minimum": -2147483648,
+            "maximum": 2147483647
           }
         }
       }

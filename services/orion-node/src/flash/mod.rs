@@ -4,7 +4,7 @@ mod session;
 mod slot;
 use orion_domain::{Phase, RequestId, SandboxId, Scope};
 use orion_errors::{Code, Result};
-pub use orion_protocol::flash::{Action, Streams};
+pub use orion_protocol::flash::{Action, Grant, Streams};
 use orion_protocol::{Lease, flash::*, monotonic_ms};
 use orion_runtime_api::*;
 use session::Session;
@@ -21,6 +21,7 @@ use std::{
 // runner must release its descriptor and call history even without DELETE.
 struct Entry {
     owner: Lease,
+    sleeping: bool,
     session: Option<Arc<Session>>,
 }
 impl Entry {
@@ -28,12 +29,13 @@ impl Entry {
         if self.session.as_ref().is_some_and(|s| !s.alive()) {
             self.session = None;
         }
-        self.session.is_none()
+        self.session.is_none() && !self.sleeping
     }
 }
 type Directory = HashMap<(Scope, SandboxId), Entry>;
 #[derive(Clone, Default)]
 pub struct Pool {
+    issuer: Option<Arc<orion_policy::Issuer>>,
     spares: Arc<Mutex<Vec<Spare>>>,
     active: Arc<Mutex<Directory>>,
 }
@@ -46,7 +48,7 @@ fn lease(c: Context) -> Lease {
     }
 }
 impl Pool {
-    pub fn bind() -> io::Result<Self> {
+    pub fn bind(brokered: bool, project: orion_domain::ProjectId) -> io::Result<Self> {
         if rustix::process::geteuid().as_raw() != NODE_UID
             || rustix::process::getegid().as_raw() != NODE_UID
         {
@@ -55,7 +57,28 @@ impl Pool {
         let path = "/run/orion-flash/control.sock";
         let listener = UnixListener::bind(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o660))?;
-        let pool = Pool::default();
+        let issuer = if brokered {
+            let cfg = std::path::Path::new("/run/orion-flash-config");
+            let issuer = orion_policy::Issuer::new(
+                &fs::read(cfg.join("policy"))?,
+                &fs::read(cfg.join("issuer"))?,
+            )
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+            if issuer.policy().project != project
+                || issuer.public() != fs::read(cfg.join("public"))?
+                || issuer.bundle().map_err(|_| io::ErrorKind::InvalidInput)?
+                    != fs::read(cfg.join("bundle"))?
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            Some(Arc::new(issuer))
+        } else {
+            None
+        };
+        let pool = Self {
+            issuer,
+            ..Default::default()
+        };
         let spares = pool.spares.clone();
         let active = pool.active.clone();
         thread::Builder::new().spawn(move || {
@@ -79,6 +102,20 @@ impl Pool {
             }
         })?;
         Ok(pool)
+    }
+    pub fn brokered(&self) -> bool {
+        self.issuer.is_some()
+    }
+    pub fn permits(&self, g: Grant) -> bool {
+        self.issuer
+            .as_ref()
+            .is_some_and(|i| i.policy().authorize(g).is_ok())
+    }
+    fn start(&self, c: Context, action: Action) -> Result<Arc<Session>> {
+        let mut s = Session::new(self.acquire()?.stream, lease(c));
+        s.issuer = self.issuer.clone();
+        s.send(RequestId::generate(), action, c.deadline - c.now)?;
+        Ok(Arc::new(s))
     }
     pub fn capacity(&self) -> usize {
         self.spares
@@ -142,7 +179,10 @@ impl Pool {
         action: Action,
         ms: u64,
     ) -> Result<Streams> {
-        if !matches!(action, Action::Exec { .. } | Action::Rewind) {
+        if !(matches!(action, Action::Exec { .. } | Action::Rewind)
+            || self.brokered()
+                && matches!(action, Action::Capability { .. } | Action::Module { .. }))
+        {
             return Err(Code::UnsupportedCapability);
         }
         self.get(scope, id)?.send(request, action, ms)
@@ -151,9 +191,31 @@ impl Pool {
         self.get(scope, id)?.cancel(request)
     }
 }
+fn checkpoint_error(e: Code) -> Code {
+    match e {
+        Code::IncompatibleTemplate | Code::Forbidden | Code::ResourceExhausted | Code::Conflict => {
+            e
+        }
+        _ => Code::OutcomeUnknown,
+    }
+}
 impl Backend for Pool {
     fn registration(&self) -> Registration {
-        flash_registration()
+        use orion_domain::Capability;
+        let mut info = flash_registration();
+        if self.brokered() {
+            info.template = "flash.v2";
+            for (g, cap) in [
+                (Grant::Read, Capability::Filesystem),
+                (Grant::Fetch, Capability::NetworkProxy),
+                (Grant::Checkpoint, Capability::DurableCheckpoint),
+            ] {
+                if self.permits(g) {
+                    info.capabilities.insert(cap);
+                }
+            }
+        }
+        info
     }
     fn create(&mut self, c: Context) -> Result<()> {
         c.check(0)?;
@@ -166,18 +228,27 @@ impl Backend for Pool {
         {
             return self.check(c).map(|_| ());
         }
-        let s = Arc::new(Session::new(self.acquire()?.stream, lease(c)));
-        s.send(RequestId::generate(), Action::Create, c.deadline - c.now)?;
+        let s = self.start(c, Action::Create)?;
         self.active.lock().map_err(|_| Code::Unavailable)?.insert(
             key,
             Entry {
                 owner: s.lease,
+                sleeping: false,
                 session: Some(s),
             },
         );
         Ok(())
     }
     fn inspect(&self, c: Context) -> Result<Phase> {
+        if self
+            .active
+            .lock()
+            .map_err(|_| Code::Unavailable)?
+            .get(&(c.scope, c.sandbox))
+            .is_some_and(|s| s.owner == lease(c) && s.sleeping)
+        {
+            return Ok(Phase::Hibernated);
+        }
         self.check(c)?;
         Ok(Phase::Ready)
     }
@@ -205,17 +276,53 @@ impl Backend for Pool {
         Ok(())
     }
     fn clone_template(&mut self, from: Context, to: Context) -> Result<()> {
-        self.check(from)?;
+        let source = self.check(from)?;
         if from.scope != to.scope || from.sandbox == to.sandbox {
             return Err(Code::InvalidArgument);
         }
+        if self.brokered() {
+            source.send(
+                RequestId::generate(),
+                Action::CheckClone,
+                from.deadline - from.now,
+            )?;
+        }
         self.create(to)
     }
-    fn hibernate(&mut self, _: Context) -> Result<()> {
-        Err(Code::UnsupportedCapability)
+    fn hibernate(&mut self, c: Context) -> Result<()> {
+        c.check(0)?;
+        if !self.permits(Grant::Checkpoint) {
+            return Err(Code::UnsupportedCapability);
+        }
+        let mut d = self.active.lock().map_err(|_| Code::Unavailable)?;
+        let e = d.get_mut(&(c.scope, c.sandbox)).ok_or(Code::NotFound)?;
+        if e.owner.generation.next()? != c.generation || e.owner.fence != c.fence || e.sleeping {
+            return Err(Code::StaleFence);
+        }
+        // Even a rejected transition consumes a lifecycle generation. Keep the
+        // fence current so a failed sandbox can still be explicitly deleted.
+        e.owner = lease(c);
+        let s = e.session.take().ok_or(Code::OutcomeUnknown)?;
+        let result = s.send(RequestId::generate(), Action::Hibernate, c.deadline - c.now);
+        s.retire();
+        result.map_err(checkpoint_error)?;
+        e.sleeping = true;
+        Ok(())
     }
-    fn restore(&mut self, _: Context) -> Result<()> {
-        Err(Code::UnsupportedCapability)
+    fn restore(&mut self, c: Context) -> Result<()> {
+        c.check(0)?;
+        if !self.permits(Grant::Checkpoint) {
+            return Err(Code::UnsupportedCapability);
+        }
+        let mut d = self.active.lock().map_err(|_| Code::Unavailable)?;
+        let e = d.get_mut(&(c.scope, c.sandbox)).ok_or(Code::NotFound)?;
+        if !e.sleeping || e.owner.generation.next()? != c.generation || e.owner.fence != c.fence {
+            return Err(Code::StaleFence);
+        }
+        e.owner = lease(c);
+        e.sleeping = false;
+        e.session = Some(self.start(c, Action::Resume).map_err(checkpoint_error)?);
+        Ok(())
     }
     fn terminate(&mut self, c: Context) -> Result<()> {
         c.check(0)?;
@@ -226,6 +333,12 @@ impl Backend for Pool {
             || !(c.generation == s.owner.generation || c.generation == s.owner.generation.next()?)
         {
             return Err(Code::StaleFence);
+        }
+        if self.brokered() && s.session.as_ref().is_none_or(|s| !s.alive()) {
+            let done = self.start(c, Action::Discard)?;
+            done.retire();
+            d.remove(&key);
+            return Ok(());
         }
         let Some(s) = d.remove(&key).ok_or(Code::Internal)?.session else {
             return Ok(());
@@ -271,6 +384,7 @@ mod tests {
             (c.scope, c.sandbox),
             Entry {
                 owner,
+                sleeping: false,
                 session: Some(Arc::new(Session::new(node, owner))),
             },
         );

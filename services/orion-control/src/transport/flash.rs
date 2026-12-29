@@ -1,6 +1,6 @@
-//! Fixed components only. Scope and authentication were checked before routing.
+//! Fixed components and policy-bound calls. Scope and authentication were checked before routing.
 use super::*;
-use orion_node::flash::{Action, Pool};
+use orion_node::flash::{Action, Grant, Pool};
 
 fn json_request<'a, T: Deserialize<'a>>(headers: &HeaderMap, body: &'a [u8]) -> Result<T> {
     if !single(headers, "content-type")
@@ -24,6 +24,38 @@ pub async fn route(
     data: &[u8],
 ) -> Result<Response> {
     let (id, request, action, timeout) = match tail {
+        ["sandboxes", id, "calls"] => {
+            if !pool.brokered() {
+                return Err(Code::UnsupportedCapability);
+            }
+            let b: orion_api_types::FlashCall = json_request(headers, data)?;
+            let limit = b.max_bytes as usize;
+            let action = if b.operation == "module" {
+                Action::Module {
+                    wasm: b.input,
+                    arg: b.arg,
+                    limit,
+                }
+            } else {
+                if b.arg != 0 {
+                    return Err(Code::InvalidArgument);
+                }
+                let grant = match b.operation.as_str() {
+                    "read" => Grant::Read,
+                    "write" => Grant::Write,
+                    "fetch" => Grant::Fetch,
+                    "tool" => Grant::Tool,
+                    "secret" => Grant::Secret,
+                    _ => return Err(Code::InvalidArgument),
+                };
+                Action::Capability {
+                    grant,
+                    input: b.input,
+                    limit,
+                }
+            };
+            (id.parse()?, b.exec_id.parse()?, action, b.timeout_ms.into())
+        }
         ["sandboxes", id, "execs"] => {
             let body: orion_api_types::FlashExec = json_request(headers, data)?;
             let component = match body.function.as_str() {

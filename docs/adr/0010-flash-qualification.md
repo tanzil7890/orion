@@ -1,5 +1,8 @@
 # 0010 · Run one fixed Flash component per isolated service
 
+This historical decision covers `flash.v1`. [0011](0011-host-capability-brokers.md)
+extends it with a separate brokered profile and a locked guest interpreter.
+
 This decision extends [0009](0009-flash-version-pinning.md) for development.
 The control API and node supervisor share a process and a single project.
 An operator must choose the debug feature and runtime explicitly. The

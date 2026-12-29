@@ -23,6 +23,23 @@ refer to the handbook, independent of GitHub pull request numbers.
 | 15 | Verified in memory | Explicit rewind, stateful calls, independent clones, fresh entropy and durable-checkpoint refusal |
 | 16 | Verified in CI | [Reference measurements](../benchmarks/flash-baseline.md), 21,000 cycles, resource checks and tail latency gates |
 
+## Signed capabilities and Flash v2
+
+| Work package | Development evidence |
+| --- | --- |
+| 17 | Versioned signed policy, immutable activation and route bindings, malformed frames and replay rejection |
+| 18–19 | Descriptor-relative read, mount authorization, concurrent link replacement, crash barriers and quotas |
+| 20 | Public address checks for IPv4 and IPv6, pinned TLS request, mixed address and redirect rejection |
+| 21 | Typed byte-count tool, development reference signing, revocation, tainted copy and snapshot denial |
+| Flash v2 extension | Customer Wasm inside KVM, encrypted same-host VM state, new identity and restored files across replacement of both workers and broker |
+
+See [the v2 job](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573), [workspace checks](https://github.com/tanzil7890/orion/actions/runs/52632299040) and
+[the deployment and API guide](../security/capability-model.md).
+The restricted service initially denied the file-open syscall. The broker
+now handles its absence using a flat descriptor-relative name, no-follow
+and a mount identity check. The first capture also required a writable
+private staging directory. The complete API test repeats both cases.
+
 The [original isolation suite](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662236542) exercises the fixture controls.
 The [Flash job](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) verifies the real component, control API and
 runner lifecycle on an ephemeral GitHub VM. The [repository checks](https://github.com/tanzil7890/orion/actions/runs/52275386794)
@@ -35,11 +52,11 @@ cover the local model, dependency policy, release exclusion and clean builds.
    qualification workflow on the trusted branch for real KVM testing.
 2. Read the [protocol](../architecture/node-runner.md), [Flash guide](../compatibility/flash-function.md),
    [isolation profile](../security/node-hardening.md) and [ADR 0010](../adr/0010-flash-qualification.md).
-3. Start Milestone 4 at package 17. Define a typed policy with version
-   rejection, bounded compilation and deny-by-default checks. Keep broker
-   access disabled until each broker passes its own authorization tests.
+3. Start Milestone 5 at package 22. Design the manifest, pinning and
+   eviction rules for a local content-addressed store. Reuse the tested
+   image codec and keep the one-use restore and exposure barriers.
 
-This qualification admits a single development project and an embedded
-function component. Production traffic, general code, durable storage,
-repository enforcement and distribution approval remain open. To roll
-back, discard the disposable VM and use the original development feature.
+The development profile requires a live control plane and the original
+host key. Persistent control state, general Linux workloads, remote
+recovery, release approval and repository enforcement remain open.
+Discard the disposable VM and use the default model to roll back.

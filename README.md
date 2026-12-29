@@ -33,14 +33,16 @@ On a non-root Linux account with local Unix socket support, `just test-runner`
 starts disposable fixture processes and verifies cleanup. This is separate
 from the HTTP model. The [Linux qualification guide](docs/security/node-hardening.md)
 explains the separate service and fault tests on disposable GitHub runners.
-The public control path cannot execute guest code.
+Public serving remains disabled.
 
 ## Orion Flash
 
 The [Flash guide](docs/compatibility/flash-function.md) shows how an authenticated
 loopback request reaches an isolated KVM runner in the development build.
-The worker embeds a fixed function guest. Create a fresh instance, retain state
-between calls, rewind, cancel or delete it. See the
+Choose `flash.v1` for the original functions or opt into
+[Flash v2](docs/security/capability-model.md) for metered customer WebAssembly,
+private files, pinned HTTPS, typed tools, a development signer and same-host
+hibernate and resume. Both profiles support cancellation and deletion. See the
 [measured component baseline](docs/benchmarks/flash-baseline.md) for timing
 boundaries and the [qualification decision](docs/adr/0010-flash-qualification.md)
 for the isolation and recovery model. Ordinary development still works without

@@ -54,3 +54,14 @@ pub struct FlashExec {
 pub struct FlashRewind {
     pub exec_id: String,
 }
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct FlashCall {
+    pub exec_id: String,
+    pub input: String,
+    pub max_bytes: u32,
+    pub timeout_ms: u32,
+    pub operation: String,
+    #[serde(default)]
+    pub arg: i32,
+}

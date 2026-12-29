@@ -7,4 +7,6 @@ message RouteBinding {
   ResourceKey key = 1;
   uint64 revision = 2;
   uint32 deadline_ms = 3;
+  bytes policy_digest = 4;
+  bytes command_signature = 5;
 }

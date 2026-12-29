@@ -17,7 +17,8 @@
 | 1 · Modeled lifecycle | Verified in development | Authenticated loopback API, retry safety, state transitions and conformance |
 | 2 · Linux node and runner | Complete for the development fixture | [20 isolated activations, enforced limits, fault injection and restart recovery](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679) |
 | 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
-| 4–15 · Capability brokers through general availability | Pending | Production workloads, durable state and service-level objectives remain open |
+| 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
+| 5–15 · Artifact store through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -3094,8 +3095,8 @@ replenishment separate when estimating burst performance.
 The isolated runner consumes the pinned open-source engine for execution,
 interrupts and snapshot operations. Orion implements the application contract,
 lease checks, control API, supervision and qualification tests. The ordinary
-model remains available. Arbitrary guest uploads, durable snapshots, network,
-filesystem, shell execution and production traffic remain disabled.
+model remains available. This record describes the original `flash.v1`
+contract. Milestone 4 adds an opt-in profile with its own policy and tests.
 
 ### Goal
 
@@ -3165,6 +3166,30 @@ At this milestone Orion supports a fast function sandbox, not a general Linux co
 
 ## Milestone 4 — Capability Brokers: Files, Network, Tools, and Secrets
 
+**Complete for single-project Linux development · December 29, 2026.**
+The [isolated API test](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) exercises two KVM workers and a
+separate unprivileged broker. The [repository checks](https://github.com/tanzil7890/orion/actions/runs/52632299040) cover
+the policy, adversarial inputs, file races, replay refusal, secret
+exposure and checkpoint integrity. The [component benchmark](https://github.com/tanzil7890/orion/actions/runs/52631446334/job/162870556965)
+retains the original thresholds for 21,000 cycles with the new guest.
+These figures describe built-in functions. They exclude customer module
+compilation, network requests and checkpoint I/O.
+
+- [x] Package 17. Compile bounded typed project policies, reject unknown grants and stale revisions, sign policy bundles and bind every activation and command to a lease, payload, expiry and exact build.
+- [x] Packages 18–19. Pre-open a private workspace, enforce read and write grants, refuse unsafe names and links, atomically replace files, sync barriers and test quotas and concurrent path replacement.
+- [x] Package 20. Use a signed static resolver and pinned HTTPS GET. Check every address and redirect, enforce limits, account by sandbox and execution and deny raw sockets.
+- [x] Package 21. Check a typed tool by schema digest, mediate short-lived development signing, persist revocation, block copies after raw exposure and verify journal exclusion and core limits.
+- [x] Flash v2 extension. Validate and meter caller-provided Wasm inside the guest. Preserve the counter and workspace across fresh worker and broker processes, verify a new identity and consume the authenticated image once.
+
+Follow the [operator guide](docs/security/capability-model.md) to select
+`flash-brokered`, provision a policy, submit a module and exercise each
+grant. The original `flash.v1` API and model remain available. The new ABI
+accepts a 2 KiB module exporting `run(i32, i32) -> i32`. File and HTTPS
+calls are explicit client operations. The guest has no native process,
+WASI or socket access. The development control process and host key must
+survive hibernation. Packages 22–23 remain open for the content-addressed
+store, key management and recovery protocol.
+
 ### Goal
 
 Add explicit, deny-by-default host capabilities without expanding the privileged node’s attack surface.
@@ -3184,8 +3209,9 @@ tests/security/network/
 tests/security/secrets/
 tools/protocol-fuzzer/
 docs/security/capability-model.md
-docs/adr/0010-host-capability-brokers.md
-docs/adr/0011-secret-exposure-and-checkpoint-eligibility.md
+services/orion-broker/
+docs/adr/0011-host-capability-brokers.md
+docs/adr/0012-secret-exposure-and-checkpoint-eligibility.md
 ```
 
 ### Steps — policy
@@ -3243,6 +3269,11 @@ docs/adr/0011-secret-exposure-and-checkpoint-eligibility.md
 ---
 
 ## Milestone 5 — Local CAS and Durable Snapshot Engine
+
+**Next work.** Reuse the verified local image adapter and authenticated
+envelope in `crates/orion-runtime-flash/qualification/image.rs` and
+`services/orion-broker/src/store.rs`. Extend their failure tests before
+introducing shared storage. Keep one-use restore and taint checks intact.
 
 ### Goal
 
@@ -4277,11 +4308,11 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 14. **Minimal Orion Flash guest exec** — authenticated API, isolated runner, deadline, cancellation and failure tests.
 - [x] 15. **Orion Flash snapshot/restore** — clean clones, explicit rewind, fresh random state and durable-operation rejection.
 - [x] 16. **Orion Flash performance baseline** — [recorded KVM measurements and regression budgets](docs/benchmarks/flash-baseline.md).
-- [ ] 17. **Typed capability policy** — deny-by-default.
-- [ ] 18. **Filesystem broker read-only** — path escape tests.
-- [ ] 19. **Filesystem broker writable overlay** — quota and race tests.
-- [ ] 20. **Network broker allowlist** — SSRF suite.
-- [ ] 21. **Secret broker development provider** — snapshot blocking tests.
+- [x] 17. **Typed capability policy** — deny-by-default.
+- [x] 18. **Filesystem broker read-only** — path escape tests.
+- [x] 19. **Filesystem broker writable overlay** — quota and race tests.
+- [x] 20. **Network broker allowlist** — SSRF suite.
+- [x] 21. **Secret broker development provider** — snapshot blocking tests.
 - [ ] 22. **Snapshot manifest and local CAS** — corruption tests.
 - [ ] 23. **Encrypted snapshot round trip** — development KMS adapter.
 - [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
@@ -4650,11 +4681,11 @@ Use the exact work package names in Section 32. Each must preserve G2's executio
 
 | PR | File-level entry points | Acceptance evidence |
 |---|---|---|
-| 17 | `orion-policy/src/{model.rs,compile.rs,evaluate.rs,bundle.rs}` | Default deny, unknown-version rejection, deterministic policy digest, signed/bounded node bundle. |
-| 18 | `orion-fs-broker/src/{root.rs,path.rs,read.rs,quota.rs}` | Descriptor-relative safe read, mount capability authorization, traversal/race tests. |
-| 19 | `orion-fs-broker/src/{write.rs,overlay.rs,barrier.rs}` | Writable per-sandbox root, atomic mutation, byte/file limits, crash-safe barrier tests. |
-| 20 | `orion-net-broker/src/{dns.rs,policy.rs,proxy.rs,limits.rs}` | Default deny; redirect and resolved-address revalidation; no bypass to metadata/internal networks; bounded response. |
-| 21 | `orion-secret-broker/src/{provider.rs,reference.rs,lease.rs,exposure.rs}` | Host-mediated secret operations first; raw-exposure taint persisted before delivery; no tainted full checkpoint. |
+| 17 | `crates/orion-policy/src/{model,bundle}.rs`, `api/proto/orion/v1/policy.proto` | Signed bundles, canonical policy, scope and expiry checks, strict inputs. |
+| 18 | `crates/orion-fs-broker/src/lib.rs`, `tests/security/filesystem/mount.rs` | Pre-opened root, single-component resolution, link and race tests. |
+| 19 | `crates/orion-fs-broker/src/lib.rs`, `services/orion-broker/src/calls.rs` | Private writable overlay, bounded files, atomic replacement and sync. |
+| 20 | `crates/orion-net-broker/src/lib.rs`, `tests/security/network/proxy.rs` | Signed records, public destinations, redirect checks, bounded TLS fetch. |
+| 21 | `crates/orion-secret-broker/src/lib.rs`, `crates/orion-exec/src/lib.rs`, `services/orion-broker/src/{service,store}.rs` | Schema-bound tools, reference signing, revocation, durable taint and copy refusal. |
 | 22 | `orion-artifacts/src/{descriptor.rs,store.rs}`, `orion-cas/src/{admit.rs,pin.rs,evict.rs}`, `orion-snapshot/src/manifest.rs` | Streaming digest checks, race-safe pins, corrupt artifact rejection. |
 | 23 | `orion-crypto/src/{envelope.rs,keys.rs}`, `orion-snapshot/src/{commit.rs,restore.rs,eligibility.rs}` | Authenticated encrypted snapshot round-trip on a qualified backend; interruption, corruption, and wrong-tenant negative tests; no unsupported persistence claim. |
 | 24 | `migrations/control/0001_*.sql`, `orion-store/src/{pool.rs,repository.rs,models.rs}` | Real transactional metadata store; tenant scoping; migration test on new and prior schema. |
@@ -4885,9 +4916,11 @@ not mark a production gate as passed.
 - [x] Packages 11–12. Fixed Linux runner isolation, enforcement, fenced activation, crash cleanup and restart recovery.
 - [x] Package 13. Pinned Orion Flash qualification build, negative device check, real KVM guest calls and return to the development model.
 - [x] Packages 14–16. Qualified fixed Flash guest, API, isolated runner, in-memory template reuse, fault handling and measured node-local regression limits.
-- [ ] Next up is package 17 in Milestone 4. Define a typed, versioned policy that denies unknown capabilities before enabling any broker.
+- [x] Packages 17–21. Signed policy enforcement, private files, restricted HTTPS, typed tools, development secrets and persistent exposure barriers.
+- [x] Opt-in Flash v2. Metered Wasm and authenticated same-host VM recovery across worker and broker replacement.
+- [ ] Next up is package 22 in Milestone 5. Add the snapshot manifest and local content-addressed store with pinning, corruption and eviction tests.
 - [ ] Main branch protection, production key management and distribution license decision.
-- [ ] General guest execution, durable storage, production isolation and performance qualification.
+- [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 
 See [implementation status and test commands](docs/development/implementation-status.md)
 and the [local API](docs/development/local-api.md). The modeled service is

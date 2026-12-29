@@ -218,3 +218,60 @@ impl Backend for Flash {
         Ok(())
     }
 }
+impl Flash {
+    pub fn module(&mut self, c: Context, wasm: &str, arg: i32, limit: usize) -> Result<Output> {
+        self.validate(c)?;
+        if !(16..=4096).contains(&wasm.len()) || !wasm.len().is_multiple_of(2) || !wasm.is_ascii() {
+            return Err(Code::InvalidArgument);
+        }
+        let mut packet = vec![2];
+        packet.extend_from_slice(&arg.to_le_bytes());
+        for i in (0..wasm.len()).step_by(2) {
+            packet
+                .push(u8::from_str_radix(&wasm[i..i + 2], 16).map_err(|_| Code::InvalidArgument)?);
+        }
+        let guest = &mut self
+            .copies
+            .get_mut(&(c.scope, c.sandbox))
+            .ok_or(Code::NotFound)?
+            .1;
+        let data = invoke(
+            guest,
+            packet,
+            Duration::from_millis(c.deadline - c.now),
+            self.cancelled.clone(),
+        )?;
+        decode(&data, limit)
+    }
+    pub fn checkpoint(&mut self, c: Context) -> Result<Vec<u8>> {
+        self.validate(c)?;
+        let guest = &mut self
+            .copies
+            .get_mut(&(c.scope, c.sandbox))
+            .ok_or(Code::NotFound)?
+            .1;
+        let snapshot = guest.snapshot().map_err(|e| {
+            if std::env::args().len() == 1 {
+                eprintln!("synthetic capture {e}")
+            }
+            Code::IncompatibleTemplate
+        })?;
+        super::image::pack(&snapshot)
+    }
+    pub fn resume(&mut self, c: Context, data: &[u8]) -> Result<()> {
+        c.check(0)?;
+        if !self.copies.is_empty() {
+            return Err(Code::Conflict);
+        }
+        let snapshot = super::image::unpack(data)?;
+        let mut guest = super::build(SandboxBuilder::from_snapshot(Arc::new(snapshot)))
+            .map_err(|_| Code::IncompatibleTemplate)?;
+        let mut seed = vec![0u8; 16];
+        getrandom::fill(&mut seed).map_err(|_| Code::Unavailable)?;
+        if seed[..8] == [0; 8] || guest.call::<i32>("OrionRefresh", seed).ok() != Some(0) {
+            return Err(Code::IncompatibleTemplate);
+        }
+        self.copies.insert((c.scope, c.sandbox), (c, guest));
+        Ok(())
+    }
+}

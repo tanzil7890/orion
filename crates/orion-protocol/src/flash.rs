@@ -27,16 +27,80 @@ impl Hello {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grant {
+    Read,
+    Write,
+    Fetch,
+    Tool,
+    Secret,
+    Checkpoint,
+    Module,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proof {
+    pub policy_digest: String,
+    pub signature: String,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Create,
-    Exec { component: String, limit: usize },
+    Hibernate,
+    Discard,
+    CheckClone,
+    Resume,
+    Capability {
+        grant: Grant,
+        input: String,
+        limit: usize,
+    },
+    Module {
+        wasm: String,
+        arg: i32,
+        limit: usize,
+    },
+    Exec {
+        component: String,
+        limit: usize,
+    },
     Rewind,
     Terminate,
 }
 impl Action {
+    pub fn grant(&self) -> Option<Grant> {
+        match self {
+            Self::Hibernate | Self::Resume => Some(Grant::Checkpoint),
+            Self::Capability { grant, .. } => Some(*grant),
+            Self::Module { .. } => Some(Grant::Module),
+            _ => None,
+        }
+    }
     pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Module { wasm, limit, .. }
+                if !(16..=4096).contains(&wasm.len())
+                    || !wasm.len().is_multiple_of(2)
+                    || !wasm.bytes().all(|c| c.is_ascii_hexdigit())
+                    || !(1..=256).contains(limit) =>
+            {
+                return Err(Code::InvalidArgument);
+            }
+            Self::Capability {
+                grant,
+                input,
+                limit,
+            } if matches!(grant, Grant::Module | Grant::Checkpoint)
+                || input.len() > 2048
+                || !(1..=2048).contains(limit) =>
+            {
+                return Err(Code::InvalidArgument);
+            }
+            _ => {}
+        }
         if let Self::Exec { component, limit } = self {
             if !(1..=256).contains(limit) {
                 return Err(Code::InvalidArgument);
@@ -53,7 +117,10 @@ impl Action {
         Ok(())
     }
     pub fn limit(&self) -> usize {
-        if let Self::Exec { limit, .. } = self {
+        if let Self::Exec { limit, .. }
+        | Self::Capability { limit, .. }
+        | Self::Module { limit, .. } = self
+        {
             *limit
         } else {
             0
@@ -69,11 +136,29 @@ pub struct Command {
     pub sequence: u64,
     pub id: RequestId,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<Proof>,
 }
 impl Command {
+    pub fn reusable(&self, result: &Result<Streams>) -> bool {
+        matches!(result, Ok(_) | Err(Code::ResourceExhausted))
+            || (matches!(self.action, Action::Capability { .. })
+                && matches!(
+                    result,
+                    Err(Code::InvalidArgument
+                        | Code::Forbidden
+                        | Code::NotFound
+                        | Code::PayloadTooLarge)
+                ))
+    }
+
     pub fn check(&self, owner: Option<(Lease, u64)>, sequence: u64, now: u64) -> Result<()> {
         if self.sequence != sequence
-            || (owner.is_none() != matches!(self.action, Action::Create))
+            || (owner.is_none()
+                != matches!(
+                    self.action,
+                    Action::Create | Action::Resume | Action::Discard
+                ))
             || owner.is_some_and(|prev| prev != (self.lease, self.expires))
         {
             return Err(Code::StaleFence);
@@ -84,6 +169,9 @@ impl Command {
             || self.deadline > now.saturating_add(3000)
         {
             return Err(Code::DeadlineExceeded);
+        }
+        if self.action.grant().is_some() && self.proof.is_none() {
+            return Err(Code::Forbidden);
         }
         self.action.validate()
     }
@@ -147,6 +235,7 @@ mod tests {
             fence: Fence::FIRST,
         };
         let cmd = Command {
+            proof: None,
             lease,
             expires: 1020,
             deadline: 120,
@@ -195,4 +284,27 @@ mod tests {
         hello.version += 1;
         assert_ne!(hello, Hello::current());
     }
+}
+#[cfg(test)]
+#[path = "../../../tools/protocol-fuzzer/mutations.rs"]
+mod mutations;
+
+pub const MAX_IMAGE: usize = 48 * 1024 * 1024;
+pub fn write_image(mut stream: impl std::io::Write, data: &[u8]) -> std::io::Result<()> {
+    if !(1..=MAX_IMAGE).contains(&data.len()) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    stream.write_all(&(data.len() as u32).to_be_bytes())?;
+    stream.write_all(data)
+}
+pub fn read_image(mut stream: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    let mut len = [0; 4];
+    stream.read_exact(&mut len)?;
+    let size = u32::from_be_bytes(len) as usize;
+    if !(1..=MAX_IMAGE).contains(&size) {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    let mut data = vec![0; size];
+    stream.read_exact(&mut data)?;
+    Ok(data)
 }

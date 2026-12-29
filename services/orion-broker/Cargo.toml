@@ -1,0 +1,24 @@
+[package]
+name = "orion-broker"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-errors.workspace = true
+orion-protocol.workspace = true
+orion-policy.workspace = true
+orion-fs-broker.workspace = true
+orion-net-broker.workspace = true
+orion-exec.workspace = true
+orion-secret-broker.workspace = true
+orion-domain.workspace = true
+hex.workspace = true
+rustix.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

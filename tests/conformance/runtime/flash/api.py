@@ -226,14 +226,160 @@ def tests():
     assert samples[len(samples)//2] < 5_000_000
 
 
+
+BROKER = "orion-broker.service"
+STATE = Path("/var/lib/orion-broker")
+SCHEMA = b'{"name":"orion.byte_count","version":1,"input":{"text":"utf8[0..1024]"},"output":{"bytes":"u16[0..1024]"}}'
+MODULE = "0061736d0100000001070160027f7f017f030201000707010372756e00000a09010700200020016a0b"
+
+
+def brokered():
+    import hashlib
+    import socket
+    ctl("stop", A, B, API)
+    assert not STATE.exists()
+    assert ctl("show", BROKER, "-p", "LoadState", "--value") == "not-found"
+    run("useradd", "-M", "-u", "60973", "-g", "orion-flash",
+        "-s", "/usr/sbin/nologin", "orion-flash-broker")
+    run("install", "-m", "0555", "target/debug/orion-broker", CONFIG / "orion-broker")
+    (ROOT / "broker").mkdir()
+    for filename, owner in [("issuer", 60970), ("vault", 60973)]:
+        path = CONFIG / filename
+        path.touch(mode=0o400, exist_ok=False)
+        path.write_bytes(secrets.token_bytes(32))
+        os.chown(path, owner, 60970)
+    digest = hashlib.sha256(SCHEMA).hexdigest()
+    pins = sorted({s[4][0] for s in socket.getaddrinfo("example.com", 443, socket.AF_INET, socket.SOCK_STREAM)})
+    policy = dict(version=1, revision=1, project=PROJECT, port=443, host="example.com",
+                  addresses=pins, tool_digest=digest,
+                  grants=["read", "write", "fetch", "tool", "secret", "checkpoint", "module"])
+    (CONFIG / "policy").write_text(json.dumps(policy))
+    (CONFIG / "revision").write_text("1")
+    run(CONFIG / "orion-broker", "compile")
+    for name in ("policy", "revision", "public", "bundle"):
+        (CONFIG / name).chmod(0o444)
+    env = CONFIG / "identity"
+    env.write_text(env.read_text().replace("RUNTIME=flash\n", "RUNTIME=flash-brokered\n"))
+    drop = SYSTEM / "orion-flash@.service.d"
+    drop.mkdir()
+    shutil.copyfile("deploy/systemd/orion-flash-brokered.conf", drop / "broker.conf")
+    shutil.copyfile(Path("deploy/systemd") / BROKER, SYSTEM / BROKER)
+    ctl("daemon-reload")
+    ctl("start", BROKER, API)
+    wait(lambda: Path("/run/orion-broker/broker.sock").is_socket())
+    ctl("start", A, B)
+    ready(2)
+    assert ctl("show", BROKER, "-p", "LimitCORE", "--value") == "0"
+    request(BOXES, SPEC, 422, key=secrets.token_hex(16))
+    SPEC.update(image_or_template_ref="flash.v2",
+                required_capabilities=["script", "filesystem", "network_proxy", "durable_checkpoint"])
+    request(BOXES, dict(SPEC, required_capabilities=["raw_tcp"]), 422, key=secrets.token_hex(16))
+    a = create()
+
+    def call(op, data, status=200, arg=0, size=256, box=a, rid=None):
+        body = dict(exec_id=rid or uid(), operation=op, input=data if isinstance(data, str) else json.dumps(data),
+                    arg=arg, timeout_ms=2500, max_bytes=size)
+        return request(box + "/calls", body, status)[0]
+
+    def change(verb, phase, path=a):
+        etag = request(path)[1]["ETag"]
+        op = request(path + ":" + verb, status=202, method="POST", etag=etag, key=secrets.token_hex(16))[0]
+        finish(op, phase)
+
+    request(a + "/calls", {}, 401, token="wrong")
+    request(a + "/calls", {"op": "host"}, 400)
+    assert execute(a, "increment")["stdout"] == "1"
+    before = execute(a, "identity")["stdout"]
+    assert call("module", MODULE, arg=41)["stdout"] == "42"
+    double = MODULE.replace("200020016a", "200041026c")
+    assert call("module", double, arg=9)["stdout"] == "18"
+    assert call("module", "00"*8)["exit_code"] == 1
+    # A valid loop must exhaust fuel inside the guest without retiring the VM.
+    loop = MODULE.split("0a09")[0] + "0a0b01090003400c000b41000b"
+    assert call("module", loop)["exit_code"] == 1
+    assert call("module", MODULE, arg=-3)["stdout"] == "-2"
+    print("PASS user Wasm through authenticated API, fuel, validation and re-use")
+    token = "isolated-fixture-" + secrets.token_hex(12)
+    rid = uid()
+    call("write", {"path": "note", "data": token}, rid=rid)
+    call("write", {"path": "note", "data": "replay"}, 409, rid=rid)
+    assert call("read", "note")["stdout"] == token
+    call("read", "../note", 400)
+    call("read", "note", 429, size=2)
+    b = create()
+    call("read", "note", 404, box=b)
+    delete(b)
+    ready(1)
+    print("PASS mount confinement, replay refusal and cross-sandbox denial")
+    assert json.loads(call("tool", dict(digest=digest, text="hello"))["stdout"]) == {"bytes": 5}
+    call("tool", dict(digest="bad", text=token), 403)
+    signer = dict(reference="dev/sign", message=token)
+    signature = call("secret", signer)["stdout"]
+    assert len(signature) == 64
+    call("secret", "revoke")
+    call("secret", signer, 403)
+    print("PASS registered tool and revocable mediated signing")
+    call("fetch", "https://169.254.169.254/", 403)
+    call("fetch", "https://localhost/", 403)
+    assert "Example Domain" in call("fetch", "https://example.com/", size=2048)["stdout"]
+    print("PASS real TLS GET via pinned broker, denied metadata and loopback")
+    change("hibernate", "hibernated")
+    ready(2)
+    ctl("stop", A, B, BROKER)
+    image, = STATE.glob("*/state")
+    assert image.stat().st_size > 1024 and token.encode() not in image.read_bytes()
+    print("PASS durable state with both runners and broker stopped", image.stat().st_size)
+    ctl("start", BROKER)
+    wait(lambda: Path("/run/orion-broker/broker.sock").is_socket())
+    ctl("start", A, B)
+    ready(2)
+    change("resume", "ready")
+    assert not image.exists()
+    assert execute(a, "identity")["stdout"] != before
+    assert call("module", MODULE, arg=41)["stdout"] == "42"
+    assert call("read", "note")["stdout"] == token
+    call("secret", signer, 403)
+    print("PASS replacement processes, authenticated restore, state, reseed and files")
+    change("hibernate", "hibernated")
+    ready(2)
+    delete(a)
+    ready(2)
+    assert not list(STATE.iterdir())
+    damaged = create()
+    change("hibernate", "hibernated", damaged)
+    ready(2)
+    image, = STATE.glob("*/state")
+    with image.open("r+b") as f:
+        f.seek(-1, os.SEEK_END)
+        byte = f.read(1)[0]
+        f.seek(-1, os.SEEK_END)
+        f.write(bytes([byte ^ 1]))
+    etag = request(damaged)[1]["ETag"]
+    op = request(damaged + ":resume", method="POST", status=202,
+                 etag=etag, key=secrets.token_hex(16))[0]
+    wait(lambda: request(BASE + "/operations/" + op["id"])[0]["state"] == "failed")
+    assert request(damaged)[0]["status"]["phase"] == "failed"
+    ready(2)
+    delete(damaged)
+    ready(2)
+    assert not list(STATE.iterdir())
+    print("PASS corrupted checkpoint rejected and failed lineage removed")
+    for unit in (A, B, API, BROKER):
+        log = run("journalctl", "-u", unit, "-o", "cat", "--no-pager")
+        assert all(secret not in log for secret in (TOKEN, token, signature))
+        assert ctl("show", unit, "-p", "LimitCORE", "--value") == "0"
+    print("PASS sleeping deletion, journal redaction and disabled core dumps")
+
+
 if __name__ == "__main__":
     install()
     try:
         tests()
+        brokered()
     except Exception:
         journal = run("journalctl", "-u", API, "-o", "cat", "--no-pager", check=False)
         print([v for v in journal.splitlines() if v.startswith("Flash rejected")][-3:])
-        for unit in [A, B, API]:
+        for unit in [A, B, API, BROKER]:
             logs = run("journalctl", "-u", unit, "-o", "cat", "-n", "10", "--no-pager", check=False)
             print(logs.replace(TOKEN, "[redacted]"))
         for line in run("journalctl", "-k", "-n", "100", "--no-pager", check=False).splitlines():
@@ -241,7 +387,9 @@ if __name__ == "__main__":
                 print(line[:350])
         raise
     finally:
-        ctl("stop", A, B, API, check=False)
+        ctl("stop", A, B, API, BROKER, check=False)
+        for name in ("issuer","vault"):
+            (CONFIG / name).unlink(missing_ok=True)
         (CONFIG / "identity").unlink(missing_ok=True)
-    wait(lambda: all(not (Path("/sys/fs/cgroup/system.slice") / unit).exists() for unit in (A, B, API)))
+    wait(lambda: all(not (Path("/sys/fs/cgroup/system.slice") / unit).exists() for unit in (A, B, API, BROKER)))
     print("PASS Flash control and all worker cgroups removed")

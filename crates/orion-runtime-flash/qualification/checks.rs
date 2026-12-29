@@ -41,6 +41,19 @@ pub fn run() -> Result<()> {
     }
     runtime.terminate(other)?;
     println!("PASS clean clones, reseed, output budget and unsupported capabilities");
+    let module =
+        "0061736d0100000001070160027f7f017f030201000707010372756e00000a09010700200020016a0b";
+    assert_eq!(call(&mut runtime, "increment")?.stdout, b"1");
+    assert_eq!(runtime.module(c, module, 41, 32)?.stdout, b"42");
+    assert_eq!(runtime.module(c, "0000000000000000", 41, 32)?.exit_code, 1);
+    println!("PASS customer Wasm, state and malformed module refusal");
+    let blob = runtime.checkpoint(c)?;
+    println!("PASS persisted guest size {}", blob.len());
+    runtime.terminate(c)?;
+    runtime.resume(c, &blob)?;
+    assert_eq!(call(&mut runtime, "read")?.stdout, b"1");
+    assert_ne!(call(&mut runtime, "identity")?.stdout, d);
+    println!("PASS persisted snapshot, guest reconstruction and fresh identity");
     assert_eq!(call(&mut runtime, "trap"), Err(Code::Internal));
     runtime.create(c)?;
     assert_eq!(call(&mut runtime, "spin"), Err(Code::DeadlineExceeded));

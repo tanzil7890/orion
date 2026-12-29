@@ -1,0 +1,17 @@
+[package]
+name = "orion-net-broker"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-errors.workspace = true
+orion-policy.workspace = true
+curl = "0.4.49"
+if-addrs = "0.14"
+orion-domain.workspace = true
+[dev-dependencies]
+tempfile.workspace = true
