@@ -21,10 +21,13 @@ across the two filenames.
 
 ## Work branch checks
 
-Trusted pushes to `work/orion-isolation-flash` run the standard checks plus
+Trusted pushes to the three named work branches in the hardware workflow run the standard checks plus
 two disposable Linux jobs. The [fixture tests](../security/node-hardening.md)
 require strict service and controller policies. The [Flash probe](../compatibility/flash-function.md)
 validates the external archives and locks, audits each target graph, builds
-offline and checks a pinned ELF digest before launching the fixed guest.
+offline and checks a pinned ELF digest before launching the guest. The v2 qualification
+uses a signed policy and ephemeral keys, performs a public HTTPS GET against
+example.com, tests guest state across process replacement and verifies
+cleanup. See [the capability guide](../security/capability-model.md).
 Only the standard repository checks run for pull requests. Keep privileged
 tests on newly provisioned, trusted GitHub-hosted VMs.

@@ -35,3 +35,14 @@ The privileged setup and fixed slots are specified in
 response quarantines its slot without dispatch. An ambiguous mutation
 retires the connection and holds ownership until recovery. Normal shutdown
 releases the channel, service group and journal in that order.
+
+## Separate Flash profiles
+
+The preceding protocol describes the fixture. Flash uses a separate typed
+channel and requires an exact image and lock identity. The v2 profile
+adds a detached signature for each request and a second authenticated
+worker-to-broker socket. The tenant-empty VM receives bounded bytecode.
+The broker handles explicit host operations outside the VM. Checkpoint
+bytes use a bounded binary transfer only after authorization. See
+[the broker decision](../adr/0011-host-capability-brokers.md) and
+[restore rules](../adr/0012-secret-exposure-and-checkpoint-eligibility.md).

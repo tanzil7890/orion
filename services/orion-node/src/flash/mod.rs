@@ -191,6 +191,14 @@ impl Pool {
         self.get(scope, id)?.cancel(request)
     }
 }
+fn checkpoint_error(e: Code) -> Code {
+    match e {
+        Code::IncompatibleTemplate | Code::Forbidden | Code::ResourceExhausted | Code::Conflict => {
+            e
+        }
+        _ => Code::OutcomeUnknown,
+    }
+}
 impl Backend for Pool {
     fn registration(&self) -> Registration {
         use orion_domain::Capability;
@@ -291,13 +299,14 @@ impl Backend for Pool {
         if e.owner.generation.next()? != c.generation || e.owner.fence != c.fence || e.sleeping {
             return Err(Code::StaleFence);
         }
-        let s = e.session.as_ref().ok_or(Code::Unavailable)?;
-        s.send(RequestId::generate(), Action::Hibernate, c.deadline - c.now)
-            .map_err(|_| Code::OutcomeUnknown)?;
-        s.retire();
+        // Even a rejected transition consumes a lifecycle generation. Keep the
+        // fence current so a failed sandbox can still be explicitly deleted.
         e.owner = lease(c);
+        let s = e.session.take().ok_or(Code::OutcomeUnknown)?;
+        let result = s.send(RequestId::generate(), Action::Hibernate, c.deadline - c.now);
+        s.retire();
+        result.map_err(checkpoint_error)?;
         e.sleeping = true;
-        e.session = None;
         Ok(())
     }
     fn restore(&mut self, c: Context) -> Result<()> {
@@ -310,12 +319,9 @@ impl Backend for Pool {
         if !e.sleeping || e.owner.generation.next()? != c.generation || e.owner.fence != c.fence {
             return Err(Code::StaleFence);
         }
-        let session = self
-            .start(c, Action::Resume)
-            .map_err(|_| Code::OutcomeUnknown)?;
-        e.owner = session.lease;
+        e.owner = lease(c);
         e.sleeping = false;
-        e.session = Some(session);
+        e.session = Some(self.start(c, Action::Resume).map_err(checkpoint_error)?);
         Ok(())
     }
     fn terminate(&mut self, c: Context) -> Result<()> {

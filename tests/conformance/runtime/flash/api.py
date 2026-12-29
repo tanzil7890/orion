@@ -281,9 +281,9 @@ def brokered():
                     arg=arg, timeout_ms=2500, max_bytes=size)
         return request(box + "/calls", body, status)[0]
 
-    def change(verb, phase):
-        etag = request(a)[1]["ETag"]
-        op = request(a + ":" + verb, status=202, method="POST", etag=etag, key=secrets.token_hex(16))[0]
+    def change(verb, phase, path=a):
+        etag = request(path)[1]["ETag"]
+        op = request(path + ":" + verb, status=202, method="POST", etag=etag, key=secrets.token_hex(16))[0]
         finish(op, phase)
 
     request(a + "/calls", {}, 401, token="wrong")
@@ -291,6 +291,8 @@ def brokered():
     assert execute(a, "increment")["stdout"] == "1"
     before = execute(a, "identity")["stdout"]
     assert call("module", MODULE, arg=41)["stdout"] == "42"
+    double = MODULE.replace("200020016a", "200041026c")
+    assert call("module", double, arg=9)["stdout"] == "18"
     assert call("module", "00"*8)["exit_code"] == 1
     # A valid loop must exhaust fuel inside the guest without retiring the VM.
     loop = MODULE.split("0a09")[0] + "0a0b01090003400c000b41000b"
@@ -343,6 +345,25 @@ def brokered():
     delete(a)
     ready(2)
     assert not list(STATE.iterdir())
+    damaged = create()
+    change("hibernate", "hibernated", damaged)
+    ready(2)
+    image, = STATE.glob("*/state")
+    with image.open("r+b") as f:
+        f.seek(-1, os.SEEK_END)
+        byte = f.read(1)[0]
+        f.seek(-1, os.SEEK_END)
+        f.write(bytes([byte ^ 1]))
+    etag = request(damaged)[1]["ETag"]
+    op = request(damaged + ":resume", method="POST", status=202,
+                 etag=etag, key=secrets.token_hex(16))[0]
+    wait(lambda: request(BASE + "/operations/" + op["id"])[0]["state"] == "failed")
+    assert request(damaged)[0]["status"]["phase"] == "failed"
+    ready(2)
+    delete(damaged)
+    ready(2)
+    assert not list(STATE.iterdir())
+    print("PASS corrupted checkpoint rejected and failed lineage removed")
     for unit in (A, B, API, BROKER):
         log = run("journalctl", "-u", unit, "-o", "cat", "--no-pager")
         assert all(secret not in log for secret in (TOKEN, token, signature))
