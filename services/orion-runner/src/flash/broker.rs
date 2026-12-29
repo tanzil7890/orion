@@ -18,7 +18,7 @@ impl Broker {
         if cmd.proof.is_none() {
             if self.0.is_some()
                 || cmd.action.grant().is_some()
-                || matches!(cmd.action, Action::Discard)
+                || matches!(cmd.action, Action::Discard | Action::CheckClone)
             {
                 return Err(Code::Forbidden);
             }

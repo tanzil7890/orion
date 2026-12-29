@@ -268,9 +268,16 @@ impl Backend for Pool {
         Ok(())
     }
     fn clone_template(&mut self, from: Context, to: Context) -> Result<()> {
-        self.check(from)?;
+        let source = self.check(from)?;
         if from.scope != to.scope || from.sandbox == to.sandbox {
             return Err(Code::InvalidArgument);
+        }
+        if self.brokered() {
+            source.send(
+                RequestId::generate(),
+                Action::CheckClone,
+                from.deadline - from.now,
+            )?;
         }
         self.create(to)
     }

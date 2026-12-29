@@ -51,6 +51,7 @@ pub enum Action {
     Create,
     Hibernate,
     Discard,
+    CheckClone,
     Resume,
     Capability {
         grant: Grant,

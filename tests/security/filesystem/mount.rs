@@ -56,3 +56,33 @@ fn concurrent_replacement_cannot_escape() {
     });
     assert_eq!(std::fs::read(external.path()).unwrap(), b"outside");
 }
+#[test]
+fn restricted_service_uses_one_component_and_fails_closed() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = File::open(root.path()).unwrap();
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    symlink(outside.path(), root.path().join("link")).unwrap();
+    std::fs::write(root.path().join("plain"), "test").unwrap();
+    for path in [
+        "../plain",
+        "link",
+        "/absolute",
+        "a/b",
+        "café",
+        "",
+        &"a".repeat(97),
+    ] {
+        assert!(flat_open(&dir, path).is_err());
+    }
+    assert_eq!(
+        flat_open(&dir, "plain").unwrap().metadata().unwrap().len(),
+        4
+    );
+    std::fs::hard_link(outside.path(), root.path().join("linked")).unwrap();
+    assert_eq!(
+        Mount::open(root.path(), false)
+            .unwrap()
+            .read("linked", 12, end()),
+        Err(Code::Forbidden)
+    );
+}

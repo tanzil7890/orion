@@ -20,3 +20,12 @@ fn reject_truncated_unknown_or_oversize() {
     }
     assert!(read_frame::<Command>(&u32::MAX.to_be_bytes()[..]).is_err());
 }
+#[test]
+fn reject_unknown_image_sizes_before_allocating() {
+    assert!(read_image(&u32::MAX.to_be_bytes()[..]).is_err());
+    assert!(read_image(&[0u8; 4][..]).is_err());
+    assert!(read_image(&[0, 0, 0, 5, 1][..]).is_err());
+    let mut buf = vec![];
+    write_image(&mut buf, b"image").unwrap();
+    assert_eq!(read_image(&buf[..]).unwrap(), b"image");
+}

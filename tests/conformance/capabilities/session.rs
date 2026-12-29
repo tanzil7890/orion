@@ -1,0 +1,103 @@
+use super::*;
+use orion_domain::*;
+use orion_protocol::Lease;
+use orion_secret_broker::Provider;
+use serde_json::json;
+
+fn setup(path: &Path) -> (Issuer, Broker, Command) {
+    let scope = Scope {
+        org: OrganizationId::generate(),
+        project: ProjectId::generate(),
+    };
+    let policy = json!({"version":1,"revision":1,"project":scope.project,"grants":["checkpoint","read","write"],"host":"","addresses":[],"port":443,"tool_digest":""});
+    let issuer = Issuer::new(&serde_json::to_vec(&policy).unwrap(), &[11; 32]).unwrap();
+    let b = Broker {
+        base: path.into(),
+        creation: Mutex::new(()),
+        vault: Vault::new(&[12; 32]).unwrap(),
+        policy: Verified::load(&issuer.bundle().unwrap(), issuer.public(), 1).unwrap(),
+    };
+    let now = monotonic_ms();
+    let cmd = Command {
+        lease: Lease {
+            scope,
+            sandbox: SandboxId::generate(),
+            fence: Fence::FIRST,
+            generation: Generation::FIRST,
+        },
+        expires: now + 10000,
+        deadline: now + 2500,
+        sequence: 0,
+        id: RequestId::generate(),
+        action: Action::Create,
+        proof: None,
+    };
+    (issuer, b, cmd)
+}
+#[test]
+fn enforce_taint_before_copy_even_on_reopen() {
+    let d = tempfile::tempdir().unwrap();
+    let (issuer, b, mut cmd) = setup(d.path());
+    let s = b.open(&cmd).unwrap();
+    let secret = Provider::development(b"synthetic".to_vec(), until(cmd.expires));
+    secret.expose("dev/sign", &s.dir, |_| {}).unwrap();
+    drop(s);
+    cmd.action = Action::Resume;
+    let mut s = b.open(&cmd).unwrap();
+    let (socket, _peer) = UnixStream::pair().unwrap();
+    let mut channel = Channel::new(socket, until(cmd.deadline));
+    for action in [
+        Action::CheckClone,
+        Action::Hibernate,
+        Action::Resume,
+        Action::Rewind,
+    ] {
+        cmd.action = action;
+        issuer.bind(&mut cmd, monotonic_ms()).unwrap();
+        assert!(matches!(
+            b.handle(&mut s, &cmd, &mut channel),
+            Err(Code::Forbidden)
+        ));
+    }
+    assert!(!s.dir.join("state").exists());
+}
+#[test]
+fn verify_every_frame_and_retire_replayed_session() {
+    let d = tempfile::tempdir().unwrap();
+    let (issuer, b, mut cmd) = setup(d.path());
+    let (socket, peer) = UnixStream::pair().unwrap();
+    let mut channel = Channel::new(peer, until(cmd.deadline));
+    let task = std::thread::spawn(move || b.serve(socket));
+    for (i, action) in [
+        Action::Create,
+        Action::Capability {
+            grant: Grant::Write,
+            input: r#"{"path":"note","data":"ok"}"#.into(),
+            limit: 8,
+        },
+        Action::Capability {
+            grant: Grant::Read,
+            input: "note".into(),
+            limit: 8,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        cmd.sequence = i as u64;
+        cmd.action = action;
+        cmd.id = RequestId::generate();
+        issuer.bind(&mut cmd, monotonic_ms()).unwrap();
+        write_frame(&mut channel, &cmd).unwrap();
+        let response = read_frame::<Reply>(&mut channel)
+            .unwrap()
+            .verify(&cmd)
+            .unwrap();
+        if i == 2 {
+            assert_eq!(response.stdout, "ok")
+        }
+    }
+    write_frame(&mut channel, &cmd).unwrap();
+    assert!(read_frame::<Reply>(&mut channel).is_err());
+    assert!(task.join().unwrap().is_err());
+}

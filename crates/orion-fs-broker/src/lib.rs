@@ -44,6 +44,38 @@ fn deadline(end: Instant) -> Result<()> {
 fn io<T>(_: T) -> Code {
     Code::Unavailable
 }
+fn mount_id(f: &File) -> Result<u64> {
+    let flag = fs::StatxFlags::MNT_ID;
+    let st = fs::statx(f, "", fs::AtFlags::EMPTY_PATH, flag).map_err(io)?;
+    if st.stx_mask & flag.bits() == 0 {
+        return Err(Code::Forbidden);
+    }
+    Ok(st.stx_mnt_id)
+}
+// Some service filters return ENOSYS for openat2. Only one verified component
+// is permitted here. O_NOFOLLOW rejects final symlinks and magic links. Check
+// the opened descriptor for a bind mount before reading a single byte.
+fn flat_open(root: &File, path: &str) -> Result<File> {
+    let fd = fs::openat(
+        root,
+        name(path)?,
+        F::RDONLY | F::NOFOLLOW | F::CLOEXEC | F::NONBLOCK,
+        Mode::empty(),
+    )
+    .map_err(resolve_error)?;
+    let f = File::from(fd);
+    if mount_id(&f)? != mount_id(root)? {
+        return Err(Code::Forbidden);
+    }
+    Ok(f)
+}
+fn resolve_error(e: rustix::io::Errno) -> Code {
+    if e == rustix::io::Errno::NOENT {
+        Code::NotFound
+    } else {
+        Code::Forbidden
+    }
+}
 impl Mount {
     /// The parent is private to the broker. One writer owns the entire root.
     pub fn open(path: &Path, writable: bool) -> Result<Self> {
@@ -69,21 +101,17 @@ impl Mount {
         })
     }
     fn file(&self, path: &str) -> Result<File> {
-        let fd = fs::openat2(
+        let f = match fs::openat2(
             &self.root,
             name(path)?,
             F::RDONLY | F::NONBLOCK | F::CLOEXEC,
             Mode::empty(),
             R::BENEATH | R::NO_SYMLINKS | R::NO_MAGICLINKS | R::NO_XDEV,
-        )
-        .map_err(|e| {
-            if e == rustix::io::Errno::NOENT {
-                Code::NotFound
-            } else {
-                Code::Forbidden
-            }
-        })?;
-        let f = File::from(fd);
+        ) {
+            Ok(fd) => File::from(fd),
+            Err(rustix::io::Errno::NOSYS) => flat_open(&self.root, path)?,
+            Err(e) => return Err(resolve_error(e)),
+        };
         let meta = f.metadata().map_err(io)?;
         if !meta.is_file() || std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
             return Err(Code::Forbidden);

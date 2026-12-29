@@ -32,6 +32,7 @@ struct Broker {
     policy: Verified,
     vault: Vault,
     creation: Mutex<()>,
+    base: PathBuf,
 }
 struct Session {
     dir: PathBuf,
@@ -41,7 +42,7 @@ struct Session {
 impl Broker {
     fn open(&self, cmd: &Command) -> Result<Session> {
         let _guard = self.creation.lock().map_err(unavailable)?;
-        let base = Path::new(BASE);
+        let base = &self.base;
         let l = cmd.lease;
         let dir = base.join(format!("{}-{}-{}", l.scope.org, l.scope.project, l.sandbox));
         if matches!(cmd.action, Action::Create) {
@@ -88,9 +89,9 @@ impl Broker {
             }
             Action::Discard | Action::Terminate => {
                 fs::remove_dir_all(&s.dir).map_err(unavailable)?;
-                sync(Path::new(BASE))?;
+                sync(&self.base)?;
             }
-            Action::Rewind => orion_secret_broker::allow_copy(&s.dir)?,
+            Action::CheckClone | Action::Rewind => orion_secret_broker::allow_copy(&s.dir)?,
             Action::Module { .. } | Action::Exec { .. } | Action::Create => {}
         }
         Ok(out)
@@ -141,6 +142,14 @@ fn reply(ch: &mut Channel, cmd: &Command, result: Result<Streams>) -> io::Result
     )
 }
 pub fn start() -> io::Result<()> {
+    use rustix::process::{
+        DumpableBehavior::NotDumpable, dumpable_behavior, set_dumpable_behavior,
+    };
+    set_dumpable_behavior(NotDumpable)?;
+    if dumpable_behavior()? != NotDumpable {
+        return Err(denied(()));
+    }
+
     let config = Path::new("/run/orion-flash-config");
     if std::env::args().nth(1).as_deref() == Some("compile") {
         let issuer = Issuer::new(
@@ -167,6 +176,7 @@ pub fn start() -> io::Result<()> {
         .map_err(denied)?,
         vault: Vault::new(&fs::read(config.join("vault"))?).map_err(denied)?,
         creation: Mutex::new(()),
+        base: PathBuf::from(BASE),
     });
     let listener = UnixListener::bind(SOCK)?;
     fs::set_permissions(SOCK, fs::Permissions::from_mode(0o660))?;
@@ -189,3 +199,7 @@ pub fn start() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../tests/conformance/capabilities/session.rs"]
+mod tests;

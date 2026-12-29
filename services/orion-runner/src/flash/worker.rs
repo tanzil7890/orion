@@ -25,7 +25,7 @@ fn perform(runtime: &mut Flash, broker: &mut broker::Broker, cmd: &Command) -> R
     };
     let authorized = broker.authorize(cmd)?;
     match &cmd.action {
-        Action::Capability { .. } | Action::Discard => return Ok(authorized),
+        Action::Capability { .. } | Action::Discard | Action::CheckClone => return Ok(authorized),
         Action::Hibernate => {
             let image = runtime.checkpoint(c)?;
             broker.save(cmd, &image)?;
