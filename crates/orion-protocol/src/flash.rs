@@ -270,3 +270,23 @@ mod tests {
 #[cfg(test)]
 #[path = "../../../tools/protocol-fuzzer/mutations.rs"]
 mod mutations;
+
+pub const MAX_IMAGE: usize = 48 * 1024 * 1024;
+pub fn write_image(mut stream: impl std::io::Write, data: &[u8]) -> std::io::Result<()> {
+    if !(1..=MAX_IMAGE).contains(&data.len()) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    stream.write_all(&(data.len() as u32).to_be_bytes())?;
+    stream.write_all(data)
+}
+pub fn read_image(mut stream: impl std::io::Read) -> std::io::Result<Vec<u8>> {
+    let mut len = [0; 4];
+    stream.read_exact(&mut len)?;
+    let size = u32::from_be_bytes(len) as usize;
+    if !(1..=MAX_IMAGE).contains(&size) {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    let mut data = vec![0; size];
+    stream.read_exact(&mut data)?;
+    Ok(data)
+}

@@ -22,7 +22,9 @@ fn perform(runtime: &mut Flash, cmd: &Command) -> Result<Streams> {
         cancelled: false,
     };
     match &cmd.action {
-        Action::Capability{..}|Action::Module{..}|Action::Hibernate|Action::Resume=>return Err(Code::UnsupportedCapability),
+        Action::Capability { .. } | Action::Module { .. } | Action::Hibernate | Action::Resume => {
+            return Err(Code::UnsupportedCapability);
+        }
         Action::Create => runtime.create(c)?,
         Action::Terminate => runtime.terminate(c)?,
         Action::Rewind => runtime.rewind(c)?,

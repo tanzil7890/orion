@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod benchmark;
 mod checks;
+mod image;
 mod runtime;
 mod worker;
 use engine::{Sandbox, SandboxBuilder};

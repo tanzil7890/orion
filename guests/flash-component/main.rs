@@ -56,6 +56,12 @@ fn result(code: u8, out: &[u8], err: &[u8]) -> Vec<u8> {
 
 #[guest_function("OrionInvoke")]
 fn invoke(packet: Vec<u8>) -> Result<Vec<u8>> {
+    if packet.first() == Some(&2) && NONCE.load(Ordering::Relaxed) != 0 {
+        return Ok(match run_module(&packet) {
+            Some(n) => result(0, alloc::format!("{n}").as_bytes(), b""),
+            None => result(1, b"", b"module rejected"),
+        });
+    }
     if NONCE.load(Ordering::Relaxed) == 0
         || !(3..=131).contains(&packet.len())
         || packet[0] != 1
@@ -99,4 +105,58 @@ fn invoke(packet: Vec<u8>) -> Result<Vec<u8>> {
         _ => Vec::new(),
     };
     Ok(response)
+}
+
+// The bytecode parser and interpreter both live inside the disposable VM.
+// Each request gets a fresh store. No WASI, imports, or system handles.
+fn run_module(packet: &[u8]) -> Option<i32> {
+    use wasmi::{Config, Engine, Linker, Module, Store, StoreLimitsBuilder};
+    if !(13..=2053).contains(&packet.len()) {
+        return None;
+    }
+    let arg = i32::from_le_bytes(packet[1..5].try_into().ok()?);
+    let mut cfg = Config::default();
+    cfg.consume_fuel(true)
+        .set_max_recursion_depth(32)
+        .set_min_stack_height(1024)
+        .set_max_stack_height(16384);
+    let engine = Engine::new(&cfg);
+    let module = Module::new(&engine, &packet[5..]).ok()?;
+    if module.imports().len() != 0 {
+        return None;
+    }
+    let limits = StoreLimitsBuilder::new()
+        .instances(1)
+        .memories(1)
+        .memory_size(65536)
+        .tables(1)
+        .table_elements(64)
+        .build();
+    let mut store = Store::new(&engine, limits);
+    store.limiter(|s| s);
+    store.set_fuel(50000).ok()?;
+    let instance = Linker::new(&engine)
+        .instantiate_and_start(&mut store, &module)
+        .ok()?;
+    instance
+        .get_typed_func::<(i32, i32), i32>(&store, "run")
+        .ok()?
+        .call(&mut store, (arg, COUNT.load(Ordering::Relaxed) as i32))
+        .ok()
+}
+
+#[guest_function("OrionRefresh")]
+fn refresh(data: Vec<u8>) -> Result<i32> {
+    if data.len() != 16 || NONCE.load(Ordering::Relaxed) == 0 {
+        return Ok(-1);
+    }
+    NONCE.store(
+        u64::from_le_bytes(data[..8].try_into().unwrap()),
+        Ordering::Relaxed,
+    );
+    SAMPLE.store(
+        u64::from_le_bytes(data[8..].try_into().unwrap()),
+        Ordering::Relaxed,
+    );
+    Ok(0)
 }

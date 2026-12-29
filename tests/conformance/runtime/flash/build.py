@@ -84,26 +84,10 @@ def cargo(work, *args, **env):
         raise SystemExit(f"{work.name} {args[0]} failed, inspect {log.name}")
 
 
-def patched_seed(lock):
-    # Preserve the original binding generator and formatter dependency edges.
-    # Only replace name/version/checksum triples approved in both lock sources.
-    primary = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
-    for name, version in PIN["updates"].items():
-        original, = (item for item in tomllib.loads(lock)["package"] if item["name"] == name)
-        updated, = (item for item in primary if item["name"] == name and item["version"] == version)
-        require(original["source"] == updated["source"], "registry mismatch")
-        def identity(entry):
-            return "".join(f'{key} = "{entry[key]}"\n'
-                           for key in ("name", "version", "source", "checksum"))
-        require(lock.count(identity(original)) == 1, "ambiguous seed entry")
-        lock = lock.replace(identity(original), identity(updated))
-    return lock
-
-
 def stage(role, cache):
     work = OUT / role
     (work / "src").mkdir(parents=True, exist_ok=True)
-    name, lock = artifact(role, cache)
+    name, _ = artifact(role, cache)
     alias = "sdk" if role == "guest" else "engine"
     source = (ROOT / "guests/flash-component/main.rs" if role == "guest"
               else ADAPTER / "qualification/main.rs")
@@ -132,21 +116,24 @@ publish = false
             manifest += f'{package} = {{ version = "=0.1.0-dev", path = {path} }}\n'
         manifest += 'getrandom = "=0.4.3"\nserde_json = "=1.0.157"\n'
         manifest += 'rustix = { version = "=1.1.7", features = ["net","process","time"] }\n'
-    (work / "Cargo.toml").write_text(manifest)
-    if role == "host":
-        # Materialize the reviewed consumer graph, including platform-only
-        # dependencies missing from the upstream example's lock.
-        seed = (ROOT / "third_party/checksums/flash-host.lock.in").read_text()
-        resolved = seed.replace("@SDK_PREFIX@", name.removesuffix("-host"))
-        (work / "Cargo.lock").write_text(resolved)
-        verify_lock(work)
     else:
-        (work / "Cargo.lock").write_text(patched_seed(lock))
+        manifest += """wasmi = { version = "=2.0.6", default-features = false, features = ["stable","validate"] }
+
+[profile.release]
+opt-level = "z"
+strip = "symbols"
+codegen-units = 1
+"""
+    (work / "Cargo.toml").write_text(manifest)
+    seed = (ROOT / f"third_party/checksums/flash-{role}.lock.in").read_text()
+    resolved = seed.replace("@SDK_PREFIX@", name.removesuffix("-" + spec["suffix"]))
+    (work / "Cargo.lock").write_text(resolved)
+    verify_lock(work)
     # Metadata resolution runs no dependency build scripts. Verify the entire
     # consumer lock before permitting a frozen compile.
     platform = TARGET if role == "guest" else "x86_64-unknown-linux-gnu"
     cargo(work, "metadata", "--quiet", "--format-version=1", "--filter-platform", platform,
-          *(["--locked"] if role == "host" else []),
+          "--locked",
           *(["--offline"] if cache else []))
     verify_lock(work)
     entries = tomllib.loads((work / "Cargo.lock").read_text())["package"]
@@ -186,7 +173,7 @@ def main():
           CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS=flags)
     image = guest / "target" / TARGET / "release/orion-flash-guest"
     data = image.read_bytes()
-    require(data[:4] == b"\x7fELF" and len(data) < 2 ** 20, "unexpected guest image")
+    require(data[:4] == b"\x7fELF" and len(data) <= 1536 * 1024, "unexpected guest image")
     digest = hashlib.sha256(data).hexdigest()
     print("Guest SHA-256", digest)
     expected = (ROOT / "third_party/checksums/flash.sha256").read_text().splitlines()
