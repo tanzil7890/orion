@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn perform(runtime: &mut Flash, cmd: &Command) -> Result<Streams> {
+#[path = "broker.rs"]
+mod broker;
+fn perform(runtime: &mut Flash, broker: &mut broker::Broker, cmd: &Command) -> Result<Streams> {
     let c = Context {
         scope: cmd.lease.scope,
         sandbox: cmd.lease.sandbox,
@@ -21,9 +23,22 @@ fn perform(runtime: &mut Flash, cmd: &Command) -> Result<Streams> {
         deadline: cmd.deadline,
         cancelled: false,
     };
+    let authorized = broker.authorize(cmd)?;
     match &cmd.action {
-        Action::Capability { .. } | Action::Module { .. } | Action::Hibernate | Action::Resume => {
-            return Err(Code::UnsupportedCapability);
+        Action::Capability { .. } | Action::Discard => return Ok(authorized),
+        Action::Hibernate => {
+            let image = runtime.checkpoint(c)?;
+            broker.save(cmd, &image)?;
+            runtime.terminate(c)?;
+        }
+        Action::Resume => runtime.resume(c, &broker.take(cmd)?)?,
+        Action::Module { wasm, arg, limit } => {
+            let out = runtime.module(c, wasm, *arg, *limit)?;
+            return Ok(Streams {
+                stdout: String::from_utf8(out.stdout).map_err(|_| Code::Internal)?,
+                stderr: String::from_utf8(out.stderr).map_err(|_| Code::Internal)?,
+                exit_code: out.exit_code,
+            });
         }
         Action::Create => runtime.create(c)?,
         Action::Terminate => runtime.terminate(c)?,
@@ -85,6 +100,7 @@ pub fn run() -> io::Result<()> {
     runtime.cancelled = Some(Arc::new(move || !idle(&abort)));
     let mut channel = Channel::new(stream, Instant::now() + Duration::from_secs(2));
     write_frame(&mut channel, &Hello::current())?;
+    let mut broker = broker::Broker::default();
     let mut owner = None;
     channel.until(Instant::now() + Duration::from_secs(90));
     for sequence in 0..=MAX_CALLS + 1 {
@@ -104,13 +120,15 @@ pub fn run() -> io::Result<()> {
                     std::process::exit(124)
                 }
             });
-            let result = perform(&mut runtime, &cmd);
+            let result = perform(&mut runtime, &mut broker, &cmd);
             drop(tx);
             result
         });
-        let retire = matches!(cmd.action, Action::Terminate)
-            || !matches!(result, Ok(_) | Err(Code::ResourceExhausted))
-            || (matches!(cmd.action, Action::Create) && result.is_err());
+        let retire = matches!(
+            cmd.action,
+            Action::Terminate | Action::Discard | Action::Hibernate
+        ) || !cmd.reusable(&result)
+            || (matches!(cmd.action, Action::Create | Action::Resume) && result.is_err());
         channel.until(hard);
         write_frame(
             &mut channel,

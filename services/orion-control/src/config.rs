@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, net::SocketAddrV4};
 
 pub struct Config {
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
-    pub flash: bool,
+    pub flash: Option<bool>,
     pub address: SocketAddrV4,
     pub token: String,
     pub principal: Principal,
@@ -50,8 +50,9 @@ fn parse(mut env: BTreeMap<String, String>) -> Result<Config, &'static str> {
         .map_err(|_| "invalid project ID")?;
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
     let flash = match env.remove("ORION__CONTROL__RUNTIME").as_deref() {
-        None => false,
-        Some("flash") => true,
+        None => None,
+        Some("flash") => Some(false),
+        Some("flash-brokered") => Some(true),
         Some(_) => return Err("unsupported runtime"),
     };
     if !env.is_empty() {

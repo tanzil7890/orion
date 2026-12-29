@@ -22,7 +22,7 @@ qualify() {
     -p ProtectKernelModules=yes -p ProtectKernelTunables=yes -p ProtectKernelLogs=yes \
     -p RestrictSUIDSGID=yes -p RestrictNamespaces=yes -p RestrictAddressFamilies=AF_UNIX \
     -p SystemCallArchitectures=native -p SystemCallFilter=@system-service \
-    -p 'TemporaryFileSystem=/tmp:size=64M,noexec,nosuid,nodev' -p LimitCORE=0 \
+    -p 'TemporaryFileSystem=/tmp:size=64M,mode=1777,noexec,nosuid,nodev' -p LimitCORE=0 \
     -p MemoryMax=384M -p MemorySwapMax=0 -p TasksMax=32 -p CPUQuota=100% \
     -p LimitNOFILE=128 -p KillMode=control-group -p "RuntimeMaxSec=$runtime" -p TimeoutStopSec=2s \
     "$@" /probe "${args[@]}"

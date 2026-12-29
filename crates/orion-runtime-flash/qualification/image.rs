@@ -8,12 +8,20 @@ use std::{
     path::Path,
 };
 const DIR: &str = "/tmp/orion-oci";
+#[track_caller]
 fn invalid<T>(_: T) -> Code {
+    eprintln!(
+        "checkpoint validation failed at {}",
+        std::panic::Location::caller().line()
+    );
     Code::IncompatibleTemplate
 }
 fn stage<T>(run: impl FnOnce(&Path, OciTag) -> Result<T>) -> Result<T> {
     let root = Path::new(DIR);
-    fs::create_dir(root).map_err(invalid)?;
+    fs::create_dir(root).map_err(|e| {
+        eprintln!("staging directory {:?}", e.kind());
+        invalid(e)
+    })?;
     let result = run(root, OciTag::new("orion").map_err(invalid)?);
     // A loaded snapshot retains its own mappings. Never rewrite a mapped inode.
     fs::remove_dir_all(root).map_err(invalid)?;
@@ -27,7 +35,12 @@ fn valid(name: &str) -> bool {
 }
 pub fn pack(snapshot: &Snapshot) -> Result<Vec<u8>> {
     stage(|root, tag| {
-        snapshot.checked_save(root, &tag).map_err(invalid)?;
+        snapshot.checked_save(root, &tag).map_err(|e| {
+            if std::env::args().len() == 1 {
+                eprintln!("synthetic checkpoint save {e}")
+            }
+            invalid(e)
+        })?;
         let mut names = vec!["oci-layout".to_owned(), "index.json".to_owned()];
         for file in fs::read_dir(root.join("blobs/sha256")).map_err(invalid)? {
             let leaf = file
@@ -81,6 +94,11 @@ pub fn unpack(mut buf: &[u8]) -> Result<Snapshot> {
                 .map_err(invalid)?;
             buf = &buf[n + 5 + size..]
         }
-        Snapshot::checked_load(root, tag).map_err(invalid)
+        Snapshot::checked_load(root, tag).map_err(|e| {
+            if std::env::args().len() == 1 {
+                eprintln!("synthetic checkpoint load {e}")
+            }
+            invalid(e)
+        })
     })
 }

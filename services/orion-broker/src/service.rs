@@ -1,0 +1,191 @@
+use crate::{
+    calls::Calls,
+    store::{Vault, sync},
+};
+use orion_errors::{Code, Result};
+use orion_policy::{Issuer, Verified};
+use orion_protocol::{Channel, flash::*, monotonic_ms, read_frame, write_frame};
+use std::{
+    fs::{self, File},
+    io,
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const BASE: &str = "/var/lib/orion-broker";
+const SOCK: &str = "/run/orion-broker/broker.sock";
+fn until(ms: u64) -> Instant {
+    Instant::now() + Duration::from_millis(ms.saturating_sub(monotonic_ms()))
+}
+fn denied<T>(_: T) -> io::Error {
+    io::ErrorKind::PermissionDenied.into()
+}
+fn unavailable<T>(_: T) -> Code {
+    Code::Unavailable
+}
+struct Broker {
+    policy: Verified,
+    vault: Vault,
+    creation: Mutex<()>,
+}
+struct Session {
+    dir: PathBuf,
+    _lock: File,
+    calls: Calls,
+}
+impl Broker {
+    fn open(&self, cmd: &Command) -> Result<Session> {
+        let _guard = self.creation.lock().map_err(unavailable)?;
+        let base = Path::new(BASE);
+        let l = cmd.lease;
+        let dir = base.join(format!("{}-{}-{}", l.scope.org, l.scope.project, l.sandbox));
+        if matches!(cmd.action, Action::Create) {
+            if fs::read_dir(base).map_err(unavailable)?.take(32).count() >= 32 {
+                return Err(Code::ResourceExhausted);
+            }
+            fs::create_dir(&dir).map_err(unavailable)?;
+            fs::create_dir(dir.join("files")).map_err(unavailable)?;
+            sync(&dir)?;
+            sync(base)?;
+        }
+        let lock = File::open(&dir).map_err(unavailable)?;
+        lock.try_lock().map_err(|_| Code::Conflict)?;
+        let calls = Calls::new(&dir, self.policy.policy(), until(cmd.expires))?;
+        Ok(Session {
+            dir,
+            _lock: lock,
+            calls,
+        })
+    }
+    fn handle(&self, s: &mut Session, cmd: &Command, channel: &mut Channel) -> Result<Streams> {
+        let mut out = Streams::default();
+        let digest = &cmd.proof.as_ref().ok_or(Code::Forbidden)?.policy_digest;
+        match cmd.action {
+            Action::Capability { .. } => {
+                out.stdout = s
+                    .calls
+                    .call(self.policy.policy(), cmd, until(cmd.deadline))?
+            }
+            Action::Hibernate => {
+                orion_secret_broker::allow_copy(&s.dir)?;
+                s.calls.barrier()?;
+                reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
+                let bytes = read_image(channel).map_err(unavailable)?;
+                if monotonic_ms() >= cmd.deadline {
+                    return Err(Code::DeadlineExceeded);
+                }
+                self.vault.save(&s.dir, cmd.lease, digest, bytes)?;
+            }
+            Action::Resume => {
+                let data = self.vault.take(&s.dir, cmd.lease, digest)?;
+                reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
+                write_image(channel, &data).map_err(unavailable)?;
+            }
+            Action::Discard | Action::Terminate => {
+                fs::remove_dir_all(&s.dir).map_err(unavailable)?;
+                sync(Path::new(BASE))?;
+            }
+            Action::Rewind => orion_secret_broker::allow_copy(&s.dir)?,
+            Action::Module { .. } | Action::Exec { .. } | Action::Create => {}
+        }
+        Ok(out)
+    }
+    fn serve(&self, stream: UnixStream) -> io::Result<()> {
+        let mut ch = Channel::new(stream, Instant::now() + Duration::from_secs(3));
+        let mut owner = None;
+        let mut session = None;
+        for sequence in 0..=MAX_CALLS + 1 {
+            let cmd: Command = read_frame(&mut ch)?;
+            let now = monotonic_ms();
+            cmd.check(owner, sequence, now).map_err(denied)?;
+            self.policy.check(&cmd, now).map_err(denied)?;
+            ch.until(until(cmd.deadline));
+            if owner.is_none() {
+                owner = Some((cmd.lease, cmd.expires));
+                session = Some(match self.open(&cmd) {
+                    Ok(s) => s,
+                    Err(e) => return reply(&mut ch, &cmd, Err(e)),
+                })
+            }
+            let s = session.as_mut().ok_or(io::ErrorKind::InvalidInput)?;
+            let result = self.handle(s, &cmd, &mut ch);
+            let finish = matches!(
+                cmd.action,
+                Action::Hibernate | Action::Discard | Action::Terminate
+            ) || matches!(cmd.action, Action::Resume) && result.is_err();
+            if finish {
+                drop(session.take())
+            }
+            reply(&mut ch, &cmd, result)?;
+            if finish {
+                break;
+            }
+            ch.until(until(cmd.expires));
+        }
+        Ok(())
+    }
+}
+fn reply(ch: &mut Channel, cmd: &Command, result: Result<Streams>) -> io::Result<()> {
+    write_frame(
+        ch,
+        &Reply {
+            sequence: cmd.sequence,
+            id: cmd.id,
+            result,
+        },
+    )
+}
+pub fn start() -> io::Result<()> {
+    let config = Path::new("/run/orion-flash-config");
+    if std::env::args().nth(1).as_deref() == Some("compile") {
+        let issuer = Issuer::new(
+            &fs::read(config.join("policy"))?,
+            &fs::read(config.join("issuer"))?,
+        )
+        .map_err(denied)?;
+        fs::write(config.join("public"), issuer.public())?;
+        return fs::write(config.join("bundle"), issuer.bundle().map_err(denied)?);
+    }
+    if rustix::process::geteuid().as_raw() != 60973 {
+        return Err(denied(()));
+    }
+    let revision = fs::read_to_string(config.join("revision"))?
+        .trim()
+        .parse()
+        .map_err(denied)?;
+    let b = Arc::new(Broker {
+        policy: Verified::load(
+            &fs::read(config.join("bundle"))?,
+            &fs::read(config.join("public"))?,
+            revision,
+        )
+        .map_err(denied)?,
+        vault: Vault::new(&fs::read(config.join("vault"))?).map_err(denied)?,
+        creation: Mutex::new(()),
+    });
+    let listener = UnixListener::bind(SOCK)?;
+    fs::set_permissions(SOCK, fs::Permissions::from_mode(0o660))?;
+    for stream in listener.incoming().flatten() {
+        let Ok(peer) = rustix::net::sockopt::socket_peercred(&stream) else {
+            continue;
+        };
+        if !matches!(peer.uid.as_raw(), 60971 | 60972)
+            || peer.gid.as_raw() != NODE_UID
+            || Arc::strong_count(&b) > 2
+        {
+            continue;
+        }
+        let shared = b.clone();
+        std::thread::Builder::new().spawn(move || {
+            if let Err(e) = shared.serve(stream) {
+                eprintln!("broker channel closed {:?}", e.kind())
+            }
+        })?;
+    }
+    Ok(())
+}

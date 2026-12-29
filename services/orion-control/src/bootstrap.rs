@@ -34,8 +34,9 @@ pub fn log(id: RequestId, event: &str, status: u16) {
 #[tokio::main(worker_threads = 2)]
 pub async fn serve(config: Config) -> Result<(), &'static str> {
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
-    if config.flash {
-        let pool = orion_node::flash::Pool::bind().map_err(|_| "Flash supervisor unavailable")?;
+    if let Some(brokered) = config.flash {
+        let pool = orion_node::flash::Pool::bind(brokered, config.principal.scope.project)
+            .map_err(|_| "Flash supervisor unavailable")?;
         return serve_with(config, pool.clone(), Some(pool)).await;
     }
     serve_with(

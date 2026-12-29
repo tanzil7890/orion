@@ -15,6 +15,7 @@ struct History {
     next: u64,
 }
 pub struct Session {
+    pub issuer: Option<Arc<orion_policy::Issuer>>,
     pub lease: Lease,
     expires: u64,
     stream: UnixStream,
@@ -26,6 +27,7 @@ impl Session {
     pub fn new(stream: UnixStream, lease: Lease) -> Self {
         Self {
             stream,
+            issuer: None,
             lease,
             expires: monotonic_ms() + LEASE_MS,
             retired: AtomicBool::new(false),
@@ -74,7 +76,7 @@ impl Session {
         if now + timeout > self.expires {
             return Err(Code::DeadlineExceeded);
         }
-        let cmd = Command {
+        let mut cmd = Command {
             proof: None,
             lease: self.lease,
             expires: self.expires,
@@ -83,6 +85,11 @@ impl Session {
             id,
             action,
         };
+        if let Some(authority) = &self.issuer {
+            authority.bind(&mut cmd, now)?
+        } else if cmd.action.grant().is_some() || matches!(cmd.action, Action::Discard) {
+            return Err(Code::UnsupportedCapability);
+        }
         let stream = self.stream.try_clone().map_err(|_| Code::Unavailable)?;
         let mut channel = Channel::new(
             stream,
@@ -106,7 +113,7 @@ impl Session {
         if self.retired.load(Ordering::Acquire) && result.is_ok() {
             result = Err(Code::OutcomeUnknown)
         }
-        if !matches!(result, Ok(_) | Err(Code::ResourceExhausted)) {
+        if !cmd.reusable(&result) {
             self.retire()
         }
         result

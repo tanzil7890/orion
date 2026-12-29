@@ -9,7 +9,7 @@ workspace = true
 
 [features]
 default = []
-dev-flash = ["dev-fake","dep:orion-runtime-api"]
+dev-flash = ["dev-fake","dep:orion-runtime-api","dep:orion-policy"]
 dev-fake = ["dep:serde", "dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
 
 [dependencies]
@@ -22,3 +22,4 @@ orion-runtime-api = { workspace = true, optional = true }
 orion-domain = { workspace = true, optional = true }
 orion-errors = { workspace = true, optional = true }
 orion-protocol = { workspace = true, optional = true }
+orion-policy = { workspace = true, optional = true }

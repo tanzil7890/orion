@@ -50,6 +50,7 @@ pub struct Proof {
 pub enum Action {
     Create,
     Hibernate,
+    Discard,
     Resume,
     Capability {
         grant: Grant,
@@ -138,9 +139,25 @@ pub struct Command {
     pub proof: Option<Proof>,
 }
 impl Command {
+    pub fn reusable(&self, result: &Result<Streams>) -> bool {
+        matches!(result, Ok(_) | Err(Code::ResourceExhausted))
+            || (matches!(self.action, Action::Capability { .. })
+                && matches!(
+                    result,
+                    Err(Code::InvalidArgument
+                        | Code::Forbidden
+                        | Code::NotFound
+                        | Code::PayloadTooLarge)
+                ))
+    }
+
     pub fn check(&self, owner: Option<(Lease, u64)>, sequence: u64, now: u64) -> Result<()> {
         if self.sequence != sequence
-            || (owner.is_none() != matches!(self.action, Action::Create | Action::Resume))
+            || (owner.is_none()
+                != matches!(
+                    self.action,
+                    Action::Create | Action::Resume | Action::Discard
+                ))
             || owner.is_some_and(|prev| prev != (self.lease, self.expires))
         {
             return Err(Code::StaleFence);

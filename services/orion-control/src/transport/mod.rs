@@ -145,7 +145,9 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
     let create = parts.method == Method::POST && tail == ["sandboxes"];
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
     if let Some(pool) = &app.flash {
-        if parts.method == Method::POST && !create {
+        let checkpoint = matches!(tail,["sandboxes",id] if id.ends_with(":hibernate")||id.ends_with(":resume"))
+            && pool.permits(orion_node::flash::Grant::Checkpoint);
+        if parts.method == Method::POST && !create && !checkpoint {
             return flash::route(pool, scope, tail, &parts.headers, &data).await;
         }
         if parts.method == Method::GET && matches!(tail, ["sandboxes", ..]) {

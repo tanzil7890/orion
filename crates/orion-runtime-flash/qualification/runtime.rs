@@ -250,7 +250,12 @@ impl Flash {
             .get_mut(&(c.scope, c.sandbox))
             .ok_or(Code::NotFound)?
             .1;
-        let snapshot = guest.snapshot().map_err(|_| Code::IncompatibleTemplate)?;
+        let snapshot = guest.snapshot().map_err(|e| {
+            if std::env::args().len() == 1 {
+                eprintln!("synthetic capture {e}")
+            }
+            Code::IncompatibleTemplate
+        })?;
         super::image::pack(&snapshot)
     }
     pub fn resume(&mut self, c: Context, data: &[u8]) -> Result<()> {
