@@ -17,7 +17,14 @@ CI also runs `just test-runner` on an unprivileged Linux runner and
 introduction has no previous schema on main. Later comparisons use the base
 commit. A deliberate deletion and a stale generated fixture must be rejected.
 The handbook progress checker compares the work list and handoff sections
-across the two filenames, including Milestone 5.
+across the two filenames, including Milestone 6.
+
+The Linux repository job runs `just test-postgres` separately. This uses
+the Ubuntu 24.04 PostgreSQL 16 binaries and creates a private cluster for
+the database integration suite. The ordinary workspace tests run the
+row decoder and launcher tests without starting a database. The isolated
+suite deliberately disconnects one client. A termination log in that test
+is expected. A failed test, unsupported toolchain or missing server fails CI.
 
 `just test-snapshot` runs the signed manifest, local storage, corruption,
 concurrency, cache integration and inspector suites on macOS and Linux.
@@ -47,7 +54,7 @@ tests on newly provisioned, trusted GitHub-hosted VMs.
 ## Apple Silicon development checks
 
 The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
-and the named Milestone 4.1 and 5 work branches. Its Linux job audits both target graphs
+and the named Milestone 4.1, 5 and 6 work branches. Its Linux job audits both target graphs
 and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without

@@ -19,7 +19,7 @@ for package in ["orion-domain", "orion-errors", "orion-state-machine"]:
 for package in ["orion-control", "orion-node"]:
     tree = subprocess.check_output(
         ["cargo","tree","--locked","-p",package,"-e","normal"],text=True)
-    for dependency in ("orion-runtime-flash", "orion-crypto", "orion-snapshot", "orion-cas"):
+    for dependency in ("orion-runtime-flash", "orion-crypto", "orion-snapshot", "orion-cas", "orion-store", "postgres v", "tokio-postgres v"):
         if dependency in tree:
             raise SystemExit(f"Development dependency {dependency} linked into {package}")
 

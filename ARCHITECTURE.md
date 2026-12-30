@@ -51,6 +51,16 @@ accepts a single lease, then exits. A fresh service supplies the next spare.
 The guest SDK lives only in that service. The model, the fixture harness and
 Flash use separate service identities and protocols. See [ADR 0010](docs/adr/0010-flash-qualification.md).
 
+## Control metadata repository
+
+[The PostgreSQL adapter](docs/architecture/control-plane.md) stores scoped
+sandbox metadata and pollable operations in transactions. It reuses the
+same domain constructors, lifecycle reducer and fencing checks. Only the
+database tests instantiate this adapter today. The control listener, node,
+runner and ready-sandbox execution path have no PostgreSQL dependency.
+[ADR 0017](docs/adr/0017-postgres-metadata-authority.md) describes authority,
+migration and rollback.
+
 ## Snapshot storage boundary
 
 `orion-artifacts` defines scoped streaming operations and typed descriptors.
