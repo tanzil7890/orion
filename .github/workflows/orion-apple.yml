@@ -1,0 +1,32 @@
+name: Orion Apple Silicon
+on:
+  workflow_dispatch:
+  push:
+    branches: [work/orion-m41-apple-silicon]
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: github.repository == 'tanzil7890/orion' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inventory native Apple Silicon, SDK and VM capability
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          xcrun --sdk macosx --show-sdk-version
+          python3 -c 'import tomllib'
+          sysctl kern.hv_support
+          sysctl hw.model
+          rustup toolchain install 1.93.1 --profile minimal
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-none
+      - name: Verify portable development path on macOS
+        run: |
+          cargo test --locked -p orion-domain -p orion-state-machine -p orion-application -p orion-runtime-fake -p orion-control --features orion-control/dev-fake
+          cargo build --locked -p orion-control --features dev-fake
+          python3 tests/contract/http_test.py

@@ -2,7 +2,7 @@ name: Orion checks
 on:
   pull_request:
   push:
-    branches: [main, work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers]
+    branches: [main, work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon]
 permissions:
   contents: read
 jobs:
