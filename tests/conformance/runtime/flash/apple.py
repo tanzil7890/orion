@@ -50,7 +50,13 @@ def build_host(image):
     sp.run([SIGN, "--force", "--sign", "-", "--timestamp=none", "--entitlements",
             str(plist), str(host)], check=True, timeout=30)
     sp.run([SIGN, "--verify", "--strict", str(host)], check=True, timeout=10)
-    check_entitlements(sp.check_output([SIGN, "-d", "--entitlements", "-", str(host)], timeout=10))
+    # Recent codesign defaults to a human-readable dictionary on stdout.
+    # Request the signed XML explicitly so every key and type is checked.
+    with tempfile.TemporaryDirectory(prefix="orion-signature-") as tmp:
+        signed = Path(tmp) / "signed.plist"
+        sp.run([SIGN, "-d", "--entitlements", str(signed), "--xml", str(host)],
+               check=True, timeout=10)
+        check_entitlements(signed.read_bytes())
     print("PASS native host unit tests, build, signature and hypervisor entitlement")
     return host
 

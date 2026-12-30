@@ -14,3 +14,8 @@ runs formatting, lint, all development features, tests, docs and drift checks.
 `just production-check` verifies release feature exclusion. See [CI](ci.md)
 for the separate network-dependent security gate. On Linux the additional
 process tests use nonprivileged development hosts.
+
+On Apple Silicon, follow the [native Flash instructions](../compatibility/flash-apple.md)
+for the isolated Rust 1.95.0 toolchain and ARM64 VM command. The ordinary
+workspace keeps its pinned version. Run `just test-contract` for the portable
+API model and leave the complete Linux qualification to CI.

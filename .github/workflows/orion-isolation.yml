@@ -92,6 +92,13 @@ jobs:
           done
       - name: Build the verified guest and host offline
         run: python3 -u tests/conformance/runtime/flash/build.py --build-only
+      - name: Check the native loader and shared frame contract
+        env:
+          ORION_SDK_VERSION: "0.20.0"
+        run: |
+          export ORION_GUEST="$PWD/target/flash/guest/target/x86_64-unknown-none/release/orion-flash-guest"
+          cd target/flash/host
+          cargo +1.95.0 test --frozen --release local::tests
       - name: Verify refusal, two stateful calls, rewind and teardown
         run: bash tests/conformance/runtime/flash/run.sh
       - name: Qualify authenticated Flash API on two isolated slots

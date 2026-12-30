@@ -144,6 +144,22 @@ pub fn verify() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Parsing the real embedded image and constructing its page layout is
+    // possible even on a builder without permission to create a vCPU.
+    #[test]
+    fn native_loader_accepts_the_embedded_guest() {
+        let image = include_bytes!(env!("ORION_GUEST"));
+        let layout = SandboxBuilder::from_bytes(image.to_vec())
+            .shared_mem_size()
+            .unwrap();
+        assert!((1..=64 * 1024 * 1024).contains(&layout));
+        assert!(
+            SandboxBuilder::from_bytes(vec![0; 64])
+                .shared_mem_size()
+                .is_err()
+        );
+    }
+
     #[test]
     fn replies_are_exact_and_bounded() {
         assert_eq!(number(&[1, 0, 2, 0, 52, 50]), Ok(Some(42)));

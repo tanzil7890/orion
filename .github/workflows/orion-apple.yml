@@ -57,7 +57,7 @@ jobs:
       - name: Show bounded compiler diagnostics on failure
         if: failure()
         run: |
-          for log in target/flash-apple/*/*.log; do
+          for log in target/flash-apple/*/{rustc,build,test}.log; do
             if [[ -f "$log" ]]; then
               grep -Ei 'error|failed|panic|missing|warning:' "$log" | cut -c 1-200 | tail -25 || true
             fi

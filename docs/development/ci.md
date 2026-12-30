@@ -21,7 +21,7 @@ across the two filenames.
 
 ## Work branch checks
 
-Trusted pushes to the three named work branches in the hardware workflow run the standard checks plus
+Trusted pushes to the named work branches in the hardware workflow run the standard checks plus
 two disposable Linux jobs. The [fixture tests](../security/node-hardening.md)
 require strict service and controller policies. The [Flash probe](../compatibility/flash-function.md)
 validates the external archives and locks, audits each target graph, builds
@@ -31,3 +31,16 @@ example.com, tests guest state across process replacement and verifies
 cleanup. See [the capability guide](../security/capability-model.md).
 Only the standard repository checks run for pull requests. Keep privileged
 tests on newly provisioned, trusted GitHub-hosted VMs.
+
+## Apple Silicon development checks
+
+The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
+and the trusted Milestone 4.1 branch. Its Linux job audits both target graphs
+and reproduces the ARM64 cross-build. The Mac job exercises the portable
+control API, verifies a native guest build in two checkout paths and signs
+the local host. With virtualization it runs the hardware sequence. Without
+it, the job requires the signed binary to refuse execution with exit 3.
+A passing refusal still leaves the physical acceptance step open. Record
+the [physical verification output](../compatibility/flash-apple.md) against
+the reviewed code before closing the milestone. Never route pull requests
+to a personal self-hosted machine.

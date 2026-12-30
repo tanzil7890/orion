@@ -53,6 +53,19 @@ class AppleGuest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 apple.check_entitlements(plistlib.dumps(permissions))
 
+    def test_mismatched_signed_entitlements_abort_before_execution(self):
+        def inspect(command, **options):
+            self.assertTrue(options["check"])
+            if "-d" in command:
+                self.assertIn("--xml", command)
+                dest = Path(command[command.index("--entitlements")+1])
+                dest.write_bytes(plistlib.dumps({"unexpected": True}))
+
+        with patch.object(apple, "cargo"), patch.object(apple, "verify_lock"), \
+                patch.object(apple.sp, "run", side_effect=inspect):
+            with self.assertRaisesRegex(SystemExit, "Unexpected entitlements"):
+                apple.build_host(Path("/image"))
+
     def test_rejects_links_pipes_and_bad_lengths(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "module.wasm"

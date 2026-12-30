@@ -27,6 +27,20 @@ client example. The model cannot execute user code and loses state on exit.
 - [Engineering handbook](ORION_BRANDED_IMPLEMENTATION_PLAN.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
 
+## Apple Silicon development
+
+On a physical ARM64 Mac, follow the [Flash setup guide](docs/compatibility/flash-apple.md).
+With native Python 3.11+, rustup and Xcode tools available, run
+
+```bash
+rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-none
+just flash-mac
+```
+
+The local command checks a signed host, guest state, snapshot rewind and Wasm
+execution. Use `just flash-mac-run target/double.wasm 21` with the example
+module in the guide. Keep Linux CI for the API, brokers and kernel isolation.
+
 ## Linux runner development
 
 On a non-root Linux account with local Unix socket support, `just test-runner`
