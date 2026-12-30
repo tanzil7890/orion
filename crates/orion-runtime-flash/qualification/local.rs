@@ -79,7 +79,6 @@ fn packet(wasm: &[u8], arg: i32) -> Result<Vec<u8>> {
     Ok(request)
 }
 
-#[cfg(target_os = "macos")]
 pub fn run(wasm: &[u8], arg: i32) -> Result<i32> {
     let request = packet(wasm, arg)?;
     let mut vm = boot()?;
@@ -127,6 +126,10 @@ pub fn verify() -> Result<()> {
     }
     counter(&mut vm, 2, 1)?;
     drop(vm);
+    #[cfg(target_os = "linux")]
+    if run(ADD, -41)? != -41 {
+        return Err("fresh VM result");
+    }
     samples.sort_unstable();
     println!(
         "PASS Flash boot, counter rewind, identity refresh, module rejection, fuel and Wasm=42"

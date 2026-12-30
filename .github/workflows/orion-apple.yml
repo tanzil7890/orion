@@ -39,12 +39,21 @@ jobs:
           ORION_SOURCE_RECORD: ${{ runner.temp }}/orion-source.json
         run: |
           set -euo pipefail
+          python3 tests/conformance/runtime/flash/test_apple.py
           python3 -u tests/conformance/runtime/flash/apple.py ci
           if [[ "$(sysctl -n kern.hv_support)" = 1 ]]; then
             echo 'Native Flash VM execution passed.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Signed host refusal passed. Hardware execution still requires a physical Mac.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Reproduce the native guest digest under a different absolute path
+        env:
+          ORION_SOURCE_RECORD: ${{ runner.temp }}/orion-source.json
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/orion repeat" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/orion repeat"
+          python3 -u tests/conformance/runtime/flash/apple.py guest
       - name: Show bounded compiler diagnostics on failure
         if: failure()
         run: |

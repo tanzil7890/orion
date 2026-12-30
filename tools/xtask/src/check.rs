@@ -4,6 +4,22 @@ pub fn all() -> Result<(), String> {
     run("python3", &["tools/ci/names.py"])?;
     run("python3", &["tools/ci/plan_check.py"])?;
     run("python3", &["tools/benchmark/test_flash.py"])?;
+    run(
+        "python3",
+        &["tests/conformance/runtime/flash/test_apple.py"],
+    )?;
+    run(
+        "rustfmt",
+        &[
+            "--edition",
+            "2024",
+            "--config",
+            "skip_children=true",
+            "--check",
+            "crates/orion-runtime-flash/apple/main.rs",
+            "crates/orion-runtime-flash/qualification/local.rs",
+        ],
+    )?;
     run("cargo", &["fmt", "--all", "--", "--check"])?;
     run(
         "cargo",

@@ -91,15 +91,28 @@ def stage(role, cache, *, apple=False):
     work = (APPLE_OUT if apple else OUT) / role
     mac_host = apple and role == "host"
     (work / "src").mkdir(parents=True, exist_ok=True)
-    name, _ = artifact(role, cache)
+    archives = cache
+    if apple and cache is None and not os.environ.get("ORION_SOURCE_RECORD"):
+        # Prefer the local registry after first use. artifact() still checks
+        # the full archive digest, version, license and repository revision.
+        home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+        matches = (home / "registry/cache").glob(
+            f"index.crates.io-*/*-{PIN[role]['suffix']}-{PIN['version']}.crate")
+        archives = next((p.parent for p in matches
+                         if hashlib.sha256(p.read_bytes()).hexdigest() == PIN[role]["archive"]), None)
+    name, _ = artifact(role, archives)
     alias = "sdk" if role == "guest" else "engine"
     source = (ROOT / "guests/flash-component/main.rs" if role == "guest"
               else ADAPTER / "qualification/main.rs")
     if mac_host:
         source = ADAPTER / "apple/main.rs"
-    shutil.copyfile(source, work / "src/main.rs")
+    # Avoid relinking the development host and guest on every local call.
+    def install(src, dst):
+        if not apple or not dst.is_file() or dst.read_bytes() != src.read_bytes():
+            shutil.copyfile(src, dst)
+    install(source, work / "src/main.rs")
     if mac_host:
-        shutil.copyfile(ADAPTER / "qualification/local.rs", work / "src/local.rs")
+        install(ADAPTER / "qualification/local.rs", work / "src/local.rs")
     elif role == "host":
         for src in (ADAPTER / "qualification").glob("*.rs"):
             shutil.copyfile(src, work / "src" / src.name)

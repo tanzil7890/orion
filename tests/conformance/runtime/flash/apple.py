@@ -1,9 +1,11 @@
 """Build, sign and run a local Flash VM on native Apple Silicon."""
 import argparse
+import fcntl
 import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import resource
 import stat
 import subprocess as sp
@@ -78,8 +80,13 @@ def launch(host, *, arg=None, data=b"", denied=False):
     if result.returncode != 0:
         sys.stderr.buffer.write(result.stderr[:512])
         raise SystemExit(f"Flash host failed with exit {result.returncode}")
-    sys.stdout.buffer.write(result.stdout)
-    sys.stdout.flush()
+    if arg is not None:
+        require(re.fullmatch(rb"-?(?:0|[1-9][0-9]{0,9})\n", result.stdout)
+                and -(2**31) <= int(result.stdout) < 2**31, "Invalid host result")
+    else:
+        require(result.stdout.startswith(b"PASS Flash boot,") and b"Wasm=42\n" in result.stdout,
+                "Missing Flash VM verification")
+    return result.stdout
 
 
 def main():
@@ -105,6 +112,16 @@ def main():
         print("macOS", platform.mac_ver()[0], "arm64 kern.hv_support", int(available))
     for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
         os.environ.pop(key, None)
+    APPLE_OUT.mkdir(parents=True, exist_ok=True)
+    with (APPLE_OUT / "session.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("A Flash build or run is already active in this checkout") from None
+        execute(args, available, data)
+
+
+def execute(args, available, data):
     print("Preparing pinned Flash inputs with Rust", PIN["toolchain"])
     stage("guest", args.cache, apple=True)
     if args.mode != "guest":
@@ -118,13 +135,19 @@ def main():
     if args.mode == "build":
         return
     if args.mode == "run":
-        launch(host, arg=args.arg, data=data)
+        print(int(launch(host, arg=args.arg, data=data)))
         return
     if not available:
         launch(host, denied=True)
         return
     revision = sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    launch(host)
+    print(launch(host).decode("ascii"), end="")
+    # Start a second process via the public stdin path. A fresh counter must
+    # contribute zero to run(-41, counter) even after the previous rewind.
+    add = bytes.fromhex("0061736d0100000001070160027f7f017f030201000707010372756e0000"
+                        "0a09010700200020016a0b")
+    require(launch(host, arg=-41, data=add) == b"-41\n", "Fresh VM counter or argument mismatch")
+    print("PASS fresh VM over stdin, Wasm=-41")
     print("PASS native Apple Silicon Flash VM", revision)
 
 

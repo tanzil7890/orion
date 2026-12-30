@@ -3,8 +3,10 @@ import hashlib
 import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 
-from build import APPLE_OUT, ARM, ROOT, cargo, require, verify_lock
+from build import APPLE_OUT, ARM, MAC, PIN, ROOT, cargo, require, verify_lock
 
 
 def check_elf(data):
@@ -42,21 +44,34 @@ def check_elf(data):
     require(count > 0, "Missing relative relocations")
 
 
+def compiler_host():
+    details = subprocess.check_output(["rustc", "+" + PIN["toolchain"], "-vV"],
+                                      timeout=30, text=True).splitlines()
+    host = next((line[6:] for line in details if line.startswith("host: ")), "")
+    require((sys.platform, host) in {("darwin", MAC), ("linux", "x86_64-unknown-linux-gnu")}
+            and "release: " + PIN["toolchain"] in details,
+            "Use the pinned native toolchain for this builder")
+    return host
+
+
 def build_guest():
+    host = compiler_host()
     guest = APPLE_OUT / "guest"
     verify_lock(guest)
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
-    flags = ("-Crelocation-model=pic -Clink-arg=-pie -Clink-arg=-eentrypoint "
-             f"-Clink-arg=-znostart-stop-gc --remap-path-prefix={home}=/cargo "
-             f"--remap-path-prefix={guest}=/guest")
+    flags = ["-Crelocation-model=pic", "-Clink-arg=-pie", "-Clink-arg=-eentrypoint",
+             "-Clink-arg=-znostart-stop-gc", f"--remap-path-prefix={home}=/cargo",
+             f"--remap-path-prefix={guest}=/guest"]
     cargo(guest, "rustc", "--frozen", "--target", ARM, "--release",
           "--bin", "orion-flash-guest", "--", "-Clink-arg=-znotext",
-          CARGO_TARGET_AARCH64_UNKNOWN_NONE_RUSTFLAGS=flags, CARGO_TARGET_DIR=str(guest/"target"))
+          CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_TARGET_DIR=str(guest/"target"))
     image = guest / "target" / ARM / "release/orion-flash-guest"
     data = image.read_bytes()
     check_elf(data)
     digest = hashlib.sha256(data).hexdigest()
-    print("ARM64 guest SHA-256", digest)
+    print("ARM64 guest SHA-256", digest, "bytes", len(data), "builder", host)
+    require(os.fsencode(home) not in data and os.fsencode(ROOT) not in data,
+            "Build paths found in ARM64 guest")
     sums = (ROOT / "third_party/checksums/flash-apple.sha256").read_text().splitlines()
-    require(f"{digest}  guest/orion-flash-guest" in sums, "ARM64 guest digest mismatch")
+    require(f"{digest}  {host}/guest/orion-flash-guest" in sums, "ARM64 guest digest mismatch")
     return image
