@@ -59,3 +59,13 @@ runner-smoke:
 
 test-runner: runner-smoke
     python3 tests/integration/node-runner/runner_test.py
+
+# Native Apple Silicon development. No service or administrator privileges.
+flash-mac-build:
+    python3 -u tests/conformance/runtime/flash/apple.py build
+
+flash-mac:
+    python3 -u tests/conformance/runtime/flash/apple.py verify
+
+flash-mac-run module arg="0":
+    python3 -u tests/conformance/runtime/flash/apple.py run -- {{quote(module)}} {{quote(arg)}}

@@ -1,0 +1,169 @@
+//! Shared local acceptance sequence. Compiled into both native test hosts.
+use engine::{Sandbox, SandboxBuilder};
+use std::{fs::File, io::Read, time::Instant};
+
+type Result<T> = std::result::Result<T, &'static str>;
+const ADD: &[u8] = &[
+    0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 114,
+    117, 110, 0, 0, 10, 9, 1, 7, 0, 32, 0, 32, 1, 106, 11,
+];
+
+fn boot() -> Result<Sandbox> {
+    let image = include_bytes!(env!("ORION_GUEST"));
+    let builder = SandboxBuilder::from_bytes(image.to_vec());
+    if builder.shared_mem_size().map_err(|_| "memory layout")? > 64 * 1024 * 1024 {
+        return Err("guest memory limit");
+    }
+    let mut vm = builder
+        .host_print(|_: String| Ok(0_i32))
+        .build()
+        .map_err(|_| "guest boot")?;
+    initialize(&mut vm, "OrionSeed")?;
+    Ok(vm)
+}
+
+fn initialize(vm: &mut Sandbox, method: &'static str) -> Result<()> {
+    let mut data = vec![0; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut data))
+        .map_err(|_| "entropy")?;
+    if data[..8] == [0; 8] || vm.call::<i32>(method, data).ok() != Some(0) {
+        return Err("guest initialization");
+    }
+    Ok(())
+}
+
+fn invoke(vm: &mut Sandbox, packet: Vec<u8>) -> Result<Vec<u8>> {
+    vm.call::<Vec<u8>>("OrionInvoke", packet)
+        .map_err(|_| "guest call")
+}
+
+fn number(frame: &[u8]) -> Result<Option<i32>> {
+    match frame {
+        [1, 0, len @ 1..=11, 0, data @ ..] if data.len() == usize::from(*len) => {
+            let n = std::str::from_utf8(data)
+                .ok()
+                .and_then(|s| s.parse::<i32>().ok())
+                .filter(|n| n.to_string().as_bytes() == data)
+                .ok_or("invalid guest integer")?;
+            Ok(Some(n))
+        }
+        [1, 1, 0, 15, err @ ..] if err == b"module rejected" => Ok(None),
+        _ => Err("invalid guest response"),
+    }
+}
+
+fn counter(vm: &mut Sandbox, op: u8, expected: i32) -> Result<()> {
+    if number(&invoke(vm, vec![1, op, 0])?)? != Some(expected) {
+        return Err("counter mismatch");
+    }
+    Ok(())
+}
+
+fn identity(vm: &mut Sandbox) -> Result<Vec<u8>> {
+    match invoke(vm, vec![1, 6, 0])?.as_slice() {
+        [1, 0, 32, 0, id @ ..] if id.len() == 32 && id.iter().all(u8::is_ascii_hexdigit) => {
+            Ok(id.to_vec())
+        }
+        _ => Err("invalid guest identity"),
+    }
+}
+
+fn packet(wasm: &[u8], arg: i32) -> Result<Vec<u8>> {
+    if !(8..=2048).contains(&wasm.len()) {
+        return Err("module length");
+    }
+    let mut request = vec![2];
+    request.extend_from_slice(&arg.to_le_bytes());
+    request.extend_from_slice(wasm);
+    Ok(request)
+}
+
+#[cfg(target_os = "macos")]
+pub fn run(wasm: &[u8], arg: i32) -> Result<i32> {
+    let request = packet(wasm, arg)?;
+    let mut vm = boot()?;
+    number(&invoke(&mut vm, request)?)?.ok_or("module rejected")
+}
+
+/// Exercise the same guest ABI on each architecture. Timings are observations
+/// from this process only. No state or identity crosses the process boundary.
+pub fn verify() -> Result<()> {
+    let start = Instant::now();
+    let mut vm = boot()?;
+    let boot_us = start.elapsed().as_micros();
+    counter(&mut vm, 2, 0)?;
+    counter(&mut vm, 3, 1)?;
+    let first = identity(&mut vm)?;
+    let start = Instant::now();
+    let checkpoint = vm.snapshot().map_err(|_| "snapshot")?;
+    let snapshot_us = start.elapsed().as_micros();
+    counter(&mut vm, 3, 2)?;
+    let start = Instant::now();
+    vm.restore(checkpoint).map_err(|_| "restore")?;
+    initialize(&mut vm, "OrionRefresh")?;
+    let restore_us = start.elapsed().as_micros();
+    counter(&mut vm, 2, 1)?;
+    let next = identity(&mut vm)?;
+    if first[..16] == next[..16] || first[16..] == next[16..] {
+        return Err("repeated identity after restore");
+    }
+    let mut spin = ADD[..30].to_vec();
+    spin.extend_from_slice(&[10, 11, 1, 9, 0, 3, 64, 12, 0, 11, 65, 0, 11]);
+    for bad in [&[0; 8][..], &spin] {
+        if number(&invoke(&mut vm, packet(bad, 0)?)?)?.is_some() {
+            return Err("invalid or unbounded module accepted");
+        }
+    }
+    let mut samples = [0u128; 100];
+    for ns in &mut samples {
+        let req = packet(ADD, 41)?;
+        let start = Instant::now();
+        let result = invoke(&mut vm, req)?;
+        *ns = start.elapsed().as_nanos();
+        if number(&result)? != Some(42) {
+            return Err("Wasm sum");
+        }
+    }
+    counter(&mut vm, 2, 1)?;
+    drop(vm);
+    samples.sort_unstable();
+    println!(
+        "PASS Flash boot, counter rewind, identity refresh, module rejection, fuel and Wasm=42"
+    );
+    println!(
+        "boot_seed_us={boot_us} snapshot_us={snapshot_us} restore_refresh_us={restore_us} wasm_n=100 wasm_p50_ns={} wasm_p95_ns={}",
+        samples[49], samples[94]
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn replies_are_exact_and_bounded() {
+        assert_eq!(number(&[1, 0, 2, 0, 52, 50]), Ok(Some(42)));
+        assert_eq!(number(b"\x01\x01\x00\x0fmodule rejected"), Ok(None));
+        for invalid in [
+            &[][..],
+            &[1, 0, 0, 0],
+            &[1, 0, 2, 0, 48, 49],
+            &[1, 0, 1, 0, 49, 50],
+            &[2, 0, 1, 0, 49],
+            &[1, 1, 0, 0],
+            &[1, 0, 1, 1, 49],
+            &[1, 0, 1, 0, 255],
+        ] {
+            assert!(number(invalid).is_err());
+        }
+    }
+    #[test]
+    fn module_boundaries_and_signed_argument() {
+        for n in [0, 7, 2049] {
+            assert!(packet(&vec![0; n], 0).is_err());
+        }
+        assert_eq!(packet(&[0; 2048], 0).unwrap().len(), 2053);
+        assert_eq!(&packet(ADD, -2).unwrap()[..5], &[2, 254, 255, 255, 255]);
+    }
+}

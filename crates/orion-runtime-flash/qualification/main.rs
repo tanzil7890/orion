@@ -3,6 +3,7 @@
 mod benchmark;
 mod checks;
 mod image;
+mod local;
 mod runtime;
 mod worker;
 use engine::{Sandbox, SandboxBuilder};
@@ -58,6 +59,10 @@ fn qualify() -> Result<(), Failure> {
     println!("PASS independent counters and explicit rewind");
     drop(first);
     drop(second);
+    local::verify().map_err(|error| {
+        eprintln!("Local qualification failed {error}");
+        Failure::Call
+    })?;
     checks::run().map_err(|code| {
         eprintln!("Contract failed {code:?}");
         Failure::Call

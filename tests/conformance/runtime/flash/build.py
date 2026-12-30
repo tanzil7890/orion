@@ -14,6 +14,9 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "target" / "flash"
+APPLE_OUT = OUT.with_name("flash-apple")
+ARM = "aarch64-unknown-none"
+MAC = "aarch64-apple-darwin"
 PIN = tomllib.loads((ROOT / "third_party/upstreams.lock").read_text())["flash"]
 ADAPTER = ROOT / "crates/orion-runtime-flash"
 TARGET = "x86_64-unknown-none"
@@ -84,15 +87,20 @@ def cargo(work, *args, **env):
         raise SystemExit(f"{work.name} {args[0]} failed, inspect {log.name}")
 
 
-def stage(role, cache):
-    work = OUT / role
+def stage(role, cache, *, apple=False):
+    work = (APPLE_OUT if apple else OUT) / role
+    mac_host = apple and role == "host"
     (work / "src").mkdir(parents=True, exist_ok=True)
     name, _ = artifact(role, cache)
     alias = "sdk" if role == "guest" else "engine"
     source = (ROOT / "guests/flash-component/main.rs" if role == "guest"
               else ADAPTER / "qualification/main.rs")
+    if mac_host:
+        source = ADAPTER / "apple/main.rs"
     shutil.copyfile(source, work / "src/main.rs")
-    if role == "host":
+    if mac_host:
+        shutil.copyfile(ADAPTER / "qualification/local.rs", work / "src/local.rs")
+    elif role == "host":
         for src in (ADAPTER / "qualification").glob("*.rs"):
             shutil.copyfile(src, work / "src" / src.name)
         for src in (ROOT / "services/orion-runner/src/flash").glob("*.rs"):
@@ -100,6 +108,7 @@ def stage(role, cache):
         for src in (ROOT / "tests/performance/flash-activation").glob("*.rs"):
             shutil.copyfile(src, work / "src" / src.name)
     spec = PIN[role]
+    feature = "hvf" if mac_host else spec["feature"]
     manifest = f"""[package]
 name = "orion-flash-{role}"
 version = "0.1.0"
@@ -107,16 +116,16 @@ edition = "2024"
 publish = false
 [workspace]
 [dependencies]
-{alias} = {{package="{name}",version="={PIN['version']}",default-features=false,features=["{spec['feature']}"]}}
+{alias} = {{package="{name}",version="={PIN['version']}",default-features=false,features=["{feature}"]}}
 """
-    if role == "host":
+    if role == "host" and not apple:
         for package in ("orion-runtime-flash", "orion-runtime-api", "orion-domain",
                         "orion-errors", "orion-testkit", "orion-protocol"):
             path = json.dumps(str(ROOT / "crates" / package))
             manifest += f'{package} = {{ version = "=0.1.0-dev", path = {path} }}\n'
         manifest += 'getrandom = "=0.4.3"\nserde_json = "=1.0.157"\n'
         manifest += 'rustix = { version = "=1.1.7", features = ["net","process","time"] }\n'
-    else:
+    elif role == "guest":
         manifest += """wasmi = { version = "=2.0.6", default-features = false, features = ["stable","validate"] }
 
 [profile.release]
@@ -125,13 +134,16 @@ strip = "symbols"
 codegen-units = 1
 """
     (work / "Cargo.toml").write_text(manifest)
-    seed = (ROOT / f"third_party/checksums/flash-{role}.lock.in").read_text()
+    key = "apple-host" if mac_host else role
+    seed = (ROOT / f"third_party/checksums/flash-{key}.lock.in").read_text()
     resolved = seed.replace("@SDK_PREFIX@", name.removesuffix("-" + spec["suffix"]))
     (work / "Cargo.lock").write_text(resolved)
     verify_lock(work)
     # Metadata resolution runs no dependency build scripts. Verify the entire
     # consumer lock before permitting a frozen compile.
     platform = TARGET if role == "guest" else "x86_64-unknown-linux-gnu"
+    if apple:
+        platform = ARM if role == "guest" else MAC
     cargo(work, "metadata", "--quiet", "--format-version=1", "--filter-platform", platform,
           "--locked",
           *(["--offline"] if cache else []))
@@ -145,7 +157,8 @@ codegen-units = 1
 def verify_lock(work):
     role = work.name
     path = work / "Cargo.lock"
-    sums = (ROOT / "third_party/checksums/flash.sha256").read_text().splitlines()
+    file = "flash-apple.sha256" if work == APPLE_OUT / "host" else "flash.sha256"
+    sums = (ROOT / "third_party/checksums" / file).read_text().splitlines()
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     require(f"{digest}  {role}/Cargo.lock" in sums, f"{role} dependency drift {digest}")
 

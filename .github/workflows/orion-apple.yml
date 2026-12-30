@@ -2,7 +2,7 @@ name: Orion Apple Silicon
 on:
   workflow_dispatch:
   push:
-    branches: [work/orion-m41-apple-silicon]
+    branches: [main, work/orion-m41-apple-silicon]
 permissions:
   contents: read
 jobs:
@@ -30,3 +30,61 @@ jobs:
           cargo test --locked -p orion-domain -p orion-state-machine -p orion-application -p orion-runtime-fake -p orion-control --features orion-control/dev-fake
           cargo build --locked -p orion-control --features dev-fake
           python3 tests/contract/http_test.py
+      - name: Resolve registry identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api /repositories/883829350 > "$RUNNER_TEMP/orion-source.json"
+      - name: Verify the ARM64 image, native host and signing entitlement
+        env:
+          ORION_SOURCE_RECORD: ${{ runner.temp }}/orion-source.json
+        run: |
+          set -euo pipefail
+          python3 -u tests/conformance/runtime/flash/apple.py ci
+          if [[ "$(sysctl -n kern.hv_support)" = 1 ]]; then
+            echo 'Native Flash VM execution passed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Signed host refusal passed. Hardware execution still requires a physical Mac.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Show bounded compiler diagnostics on failure
+        if: failure()
+        run: |
+          for log in target/flash-apple/*/*.log; do
+            if [[ -f "$log" ]]; then
+              grep -Ei 'error|failed|panic|missing|warning:' "$log" | cut -c 1-200 | tail -25 || true
+            fi
+          done
+
+  audit:
+    if: github.repository == 'tanzil7890/orion' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve registry identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api /repositories/883829350 > "$RUNNER_TEMP/orion-source.json"
+      - run: bash tools/ci/setup.sh
+      - name: Check both Apple graphs before cross-building the guest
+        env:
+          ORION_SOURCE_RECORD: ${{ runner.temp }}/orion-source.json
+          RUSTUP_TOOLCHAIN: 1.95.0
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-none
+          python3 -u tests/conformance/runtime/flash/apple.py resolve
+          for role in guest host; do
+            platform=aarch64-unknown-none
+            if [[ "$role" = host ]]; then platform=aarch64-apple-darwin; fi
+            work="$PWD/target/flash-apple/$role"
+            if ! cargo deny --manifest-path "$work/Cargo.toml" --locked --target "$platform" \
+               check --hide-inclusion-graph >"$work/audit.log" 2>&1; then
+              grep -Eo 'RUSTSEC-[0-9-]+|error\[[a-z-]+\]' "$work/audit.log" || true
+              tail -n 1 "$work/audit.log"
+              exit 1
+            fi
+            echo "PASS ARM64 $role advisory, source, license and dependency policy"
+          done
+          python3 -u tests/conformance/runtime/flash/apple.py guest
