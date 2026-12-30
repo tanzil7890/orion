@@ -45,6 +45,28 @@ The [Flash job](https://github.com/tanzil7890/orion/actions/runs/52275386832/job
 runner lifecycle on an ephemeral GitHub VM. The [repository checks](https://github.com/tanzil7890/orion/actions/runs/52275386794)
 cover the local model, dependency policy, release exclusion and clean builds.
 
+## Apple Silicon development
+
+The [local host](../compatibility/flash-apple.md) uses a native ARM64 guest
+and a separate Apple entitlement. The [Mac build](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684805) checks the
+portable API, host tests, signing, image reproducibility and refusal when
+virtualization is missing. The first build rejected a cross-compiler digest.
+Each compiler host now has its own checked image pin. The signed entitlement
+reader now asks for XML explicitly after the default display failed to parse.
+All 172 registry packages in the native host lock match existing Linux host
+pins. The guest locks are identical. The [dependency job](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684473)
+checks the ARM64 host and guest graphs. The [isolated Linux run](https://github.com/tanzil7890/orion/actions/runs/52656070412/job/162952701007)
+covers the shared VM sequence alongside the existing service regression tests.
+The editing environment denied runner socket creation and had no KVM device.
+The Linux workflow supplies the independent positive evidence.
+
+**Milestone 4.1 remains open for physical verification.** The hosted Mac
+reported `kern.hv_support=0`. Before merge, run `just flash-mac` from the reviewed
+checkout on an Apple Silicon Mac. Record the revision, OS, image SHA-256,
+rewind, module results, measurements and final native pass. This does not
+require a Linux installation on the laptop. Linux CI remains mandatory
+for the Linux service, brokers, isolation and persistent checkpoints.
+
 ## Resume development
 
 1. Run `just bootstrap`, `just check` and `just production-check`. Run
@@ -52,7 +74,7 @@ cover the local model, dependency policy, release exclusion and clean builds.
    qualification workflow on the trusted branch for real KVM testing.
 2. Read the [protocol](../architecture/node-runner.md), [Flash guide](../compatibility/flash-function.md),
    [isolation profile](../security/node-hardening.md) and [ADR 0010](../adr/0010-flash-qualification.md).
-3. Start Milestone 5 at package 22. Design the manifest, pinning and
+3. Close the physical Mac gate above. Then start Milestone 5 at package 22. Design the manifest, pinning and
    eviction rules for a local content-addressed store. Reuse the tested
    image codec and keep the one-use restore and exposure barriers.
 

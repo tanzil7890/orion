@@ -18,6 +18,7 @@
 | 2 · Linux node and runner | Complete for the development fixture | [20 isolated activations, enforced limits, fault injection and restart recovery](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679) |
 | 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
+| 4.1 · Apple Silicon | Developer host implemented. Physical VM verification pending | [Native build, signing and refusal](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684805) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5–15 · Artifact store through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -68,7 +69,7 @@ For each milestone:
 
 ## 0.3 Start here: the first empty-repository commit
 
-**Assumptions.** Orion is a new Rust-first product. Linux x86-64 with KVM is the initial production execution target; macOS and Linux can run the fake-runtime development environment. The developer-facing API is HTTP/JSON, with a typed internal RPC and bounded streaming transport. PostgreSQL and S3-compatible object storage are later production dependencies, not prerequisites for the first commit. These are design decisions, not existing code or mandatory cloud-vendor choices. Do not assume an external proprietary platform, clone a competitor's codebase, or implement a custom hypervisor. Upstream open-source runtime libraries and audited components may be integrated at pinned revisions, subject to license and security review.
+**Assumptions.** Orion is a new Rust-first product. Linux x86-64 with KVM is the initial production execution target. Both macOS and Linux support the modeled API. Section 22.1 covers the separate native Flash development command for Apple Silicon. The developer-facing API is HTTP/JSON, with a typed internal RPC and bounded streaming transport. PostgreSQL and S3-compatible object storage are later production dependencies, not prerequisites for the first commit. These are design decisions, not existing code or mandatory cloud-vendor choices. Do not assume an external proprietary platform, clone a competitor's codebase, or implement a custom hypervisor. Upstream open-source runtime libraries and audited components may be integrated at pinned revisions, subject to license and security review.
 
 ### A. Initialize a new repository
 
@@ -2715,11 +2716,22 @@ Use for API, state machine, UI, operations, policy, and failure-injection work.
 
 ### Mode B — Linux/KVM single node
 
-Runs the real node/runner and Orion Flash and Orion Explore integrations on a supported Linux host with `/dev/kvm` access. Required for runtime, isolation, snapshot, and performance work.
+Runs the real node/runner and Orion Flash and Orion Explore integrations on a supported Linux host with `/dev/kvm` access. Keep this target for Linux runtime qualification, isolation, durable recovery and performance work. A developer using a Mac can run these tests in the isolated Linux workflow.
 
 ### Mode C — multi-node integration environment
 
 At least three KVM nodes, real PostgreSQL HA configuration or representative managed service, object storage, KMS test environment, regional edge replicas, and fault injection. Required before multi-tenant production release.
+
+### Mode D — native Apple Silicon Flash development
+
+Use the [Mac instructions](docs/compatibility/flash-apple.md) with a physical
+Apple Silicon Mac, ARM64 Python 3.11+, Xcode tools and rustup. Run
+`just flash-mac-build` to verify the pinned image and sign the host,
+`just flash-mac` for hardware acceptance and `just flash-mac-run PATH ARG`
+for a local Wasm fixture. The local command uses one disposable host process
+per guest, in-memory state and a bounded input channel. It grants no service
+credentials, shared directories or network access to the guest. The Linux
+service in Mode B remains the target for broker and persistence work.
 
 ## 22.2 Bootstrap behavior
 
@@ -3265,6 +3277,32 @@ docs/adr/0012-secret-exposure-and-checkpoint-eligibility.md
 - raw-credential exposure prevents checkpoint creation in tests; synthetic credentials are absent from platform logs and approved template snapshots; scans are defense-in-depth, not proof for arbitrary guest memory;
 - unknown policy versions fail closed;
 - privileged node still does not parse guest file/network/tool payloads.
+
+---
+
+## Milestone 4.1 — Native Apple Silicon Flash development
+
+**Implemented for local development. The physical VM gate remains open.**
+Use the [Mac guide](docs/compatibility/flash-apple.md) and
+[ADR 0013](docs/adr/0013-native-apple-development.md). The Linux service and
+the local command use the same guest source, bounded module ABI and pinned
+SDK. The local host has no API listener, broker grants or durable snapshot
+interface. It does not enable an additional production backend.
+
+- [x] Build the ARM64 guest and a separate native host. Verify the original archives, guest and host locks, ELF entry point, data relocations and image digests. [Audit both target graphs](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684473).
+- [x] Exercise the portable API on macOS. Reproduce the guest in two paths, sign only the ARM64 developer executable, verify its sole entitlement and [require refusal without virtualization](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684805).
+- [x] Provide `just flash-mac-build`, `just flash-mac` and `just flash-mac-run` with bounded module input, a clean worker environment, a timeout and separate timing samples.
+- [x] Run shared counter, rewind, identity refresh, fuel and Wasm assertions on [real Linux KVM](https://github.com/tanzil7890/orion/actions/runs/52656070412/job/162952701007). Retain the [workspace checks](https://github.com/tanzil7890/orion/actions/runs/52656673179), Linux service isolation, broker tests and performance thresholds.
+- [ ] Before merge, use a clean checkout on a physical Apple Silicon Mac with `kern.hv_support=1`. Run `just flash-mac`. Record the checked revision, macOS version, ARM64 digest, restored counter, fresh identity, Wasm results 42 and −41, timings and final native pass.
+
+A hosted ARM Mac reported `kern.hv_support=0`. Its refusal verifies the
+negative path. It cannot establish successful guest execution. The first
+native build also caught a digest difference between compiler hosts. Each
+builder must match its own exact pin. Signed entitlement inspection requests
+XML explicitly after the default display format failed to parse. Retain
+Linux CI for KVM, cgroup v2, AppArmor, brokered operations and same-host
+recovery. Do not use Mac timings to certify Linux latency or exchange
+images between architectures.
 
 ---
 
@@ -4203,7 +4241,7 @@ New backends implement `RuntimeBackend` and conformance tests. Possible future c
 
 - confidential microVM backend;
 - GPU-isolated Linux backend;
-- macOS virtualization backend;
+- production macOS worker integration beyond the local Milestone 4.1 command
 - browser-specialized backend;
 - deterministic replay backend;
 - remote customer-managed node backend.
@@ -4313,6 +4351,8 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 19. **Filesystem broker writable overlay** — quota and race tests.
 - [x] 20. **Network broker allowlist** — SSRF suite.
 - [x] 21. **Secret broker development provider** — snapshot blocking tests.
+- [x] 21a. **Native Apple Silicon development host** — [local CLI, build and refusal checks](docs/compatibility/flash-apple.md).
+- [ ] 21b. **Physical Mac acceptance** — two real Flash VM lifetimes and timing evidence on the reviewed revision.
 - [ ] 22. **Snapshot manifest and local CAS** — corruption tests.
 - [ ] 23. **Encrypted snapshot round trip** — development KMS adapter.
 - [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
@@ -4918,7 +4958,9 @@ not mark a production gate as passed.
 - [x] Packages 14–16. Qualified fixed Flash guest, API, isolated runner, in-memory template reuse, fault handling and measured node-local regression limits.
 - [x] Packages 17–21. Signed policy enforcement, private files, restricted HTTPS, typed tools, development secrets and persistent exposure barriers.
 - [x] Opt-in Flash v2. Metered Wasm and authenticated same-host VM recovery across worker and broker replacement.
-- [ ] Next up is package 22 in Milestone 5. Add the snapshot manifest and local content-addressed store with pinning, corruption and eviction tests.
+- [x] Milestone 4.1 development host. Pinned ARM64 image, signed Mac host, portable API tests, refusal without virtualization and shared Linux VM checks.
+- [ ] Milestone 4.1 acceptance. Attach a successful physical Apple Silicon run before merge. See the [Mac instructions](docs/compatibility/flash-apple.md).
+- [ ] After physical verification, continue with package 22 in Milestone 5. Add the snapshot manifest and local content-addressed store with pinning, corruption and eviction tests.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 
