@@ -1,51 +1,17 @@
-//! Exercise locks through independent store handles and real process exit.
+//! Exercise locks through independent store handles and concurrent threads.
 #![cfg(unix)]
 
-use orion_artifacts::{Descriptor, MediaType, Store};
+mod common;
+use common::*;
+use orion_artifacts::Store;
 use orion_cas::{Cas, Limits};
 use orion_domain::{OrganizationId, ProjectId, Scope};
 use orion_errors::Code;
 use std::{
-    env,
-    fs::Permissions,
-    io::{self, BufRead, BufReader, Read, Write},
-    os::unix::fs::PermissionsExt,
-    process::{self, Command, Stdio},
+    io::{self, Read},
     sync::Barrier,
     thread,
 };
-
-const A: &[u8; 64] = &[1; 64];
-const B: &[u8; 64] = &[2; 64];
-const ONE: Limits = Limits {
-    max_bytes: 64,
-    max_objects: 1,
-    reserve_bytes: 0,
-};
-
-fn root() -> tempfile::TempDir {
-    tempfile::Builder::new()
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir()
-        .unwrap()
-}
-
-fn tenant() -> Scope {
-    Scope {
-        org: "org_018f7465-04d4-7000-8000-000000000001".parse().unwrap(),
-        project: "prj_018f7465-04d4-7000-8000-000000000002".parse().unwrap(),
-    }
-}
-
-fn descriptor(data: &[u8]) -> Descriptor {
-    Descriptor::of(data, MediaType::Memory).unwrap()
-}
-
-fn check(mut pin: impl Read, expected: &[u8]) {
-    let mut bytes = Vec::new();
-    pin.read_to_end(&mut bytes).unwrap();
-    assert_eq!(bytes, expected);
-}
 
 #[test]
 fn competing_writers_publish_one_blob() {
@@ -123,59 +89,6 @@ fn last_pin_outlives_store_and_blocks_competing_eviction_and_admission() {
     assert_eq!(peer.evict_to(0).unwrap().objects, 0);
     assert_eq!(peer.get(&a).err(), Some(Code::NotFound));
     check(peer.put(&descriptor(B), &mut &B[..]).unwrap(), B);
-}
-
-// Stop without unwinding once the store has consumed the first half of B.
-struct ExitDuringUpload;
-impl Read for ExitDuringUpload {
-    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-        process::exit(86)
-    }
-}
-
-#[test]
-fn process_exit_releases_pin_and_abandons_partial_upload() {
-    const CHILD: &str = "ORION_CAS_TEST_CHILD";
-    let a = descriptor(A);
-    let b = descriptor(B);
-    if let Some(path) = env::var_os(CHILD) {
-        let store = Cas::open(path.as_ref(), tenant(), ONE).unwrap();
-        let _pin = store.get(&a).unwrap();
-        println!("\npinned");
-        io::stdout().flush().unwrap();
-        io::stdin().read_exact(&mut [0]).unwrap();
-        let mut partial = B[..32].chain(ExitDuringUpload);
-        store.put(&b, &mut partial).unwrap();
-        panic!("partial upload was published");
-    }
-
-    let root = root();
-    let store = Cas::open(root.path(), tenant(), ONE).unwrap();
-    drop(store.put(&a, &mut &A[..]).unwrap());
-    let mut child = Command::new(env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "process_exit_releases_pin_and_abandons_partial_upload",
-            "--nocapture",
-        ])
-        .env(CHILD, root.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let output = BufReader::new(child.stdout.take().unwrap());
-    assert!(output.lines().any(|line| line.unwrap() == "pinned"));
-    let retained = store.evict_to(0);
-    child.stdin.take().unwrap().write_all(b"x").unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(86));
-    assert_eq!(retained.unwrap().objects, 1);
-    drop(store);
-
-    let reopened = Cas::open(root.path(), tenant(), ONE).unwrap();
-    assert_eq!(reopened.get(&b).err(), Some(Code::NotFound));
-    check(reopened.get(&a).unwrap(), A);
-    assert_eq!(reopened.evict_to(0).unwrap().bytes, 0);
-    check(reopened.put(&b, &mut &B[..]).unwrap(), B);
 }
 
 #[test]

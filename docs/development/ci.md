@@ -28,6 +28,13 @@ is expected. A failed test, unsupported toolchain or missing server fails CI.
 
 `just test-snapshot` runs the signed manifest, local storage, corruption,
 concurrency, cache integration and inspector suites on macOS and Linux.
+Keep the [process exit test](../../crates/orion-cas/tests/process_exit.rs)
+in its own integration binary. A push job saw one entry retained after
+the last reader closed. A child being spawned can briefly share an open
+file description until exec, even with close-on-exec set. Isolating the
+child avoids interference with the immediate eviction assertions in the
+[concurrent tests](../../crates/orion-cas/tests/concurrency.rs). All pin
+and capacity checks still run without retries.
 Linux additionally checks the image budget against the Flash transport.
 The workspace gate and hosted Mac run the portable suite without a VM
 or external key service. The three manual performance tests run separately
