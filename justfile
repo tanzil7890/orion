@@ -61,6 +61,33 @@ test-runner: runner-smoke
     python3 tests/integration/node-runner/runner_test.py
 
 # Native Apple Silicon development. No service or administrator privileges.
+setup-mac:
+    python3 tools/mac.py setup
+    PATH="$PWD/.orion/bin:$PATH" just bootstrap
+
+doctor-mac:
+    python3 tools/mac.py doctor
+
+test-mac: doctor-mac
+    PATH="$PWD/.orion/bin:$PATH" just check production-check
+    just flash-mac
+    python3 tests/conformance/runtime/flash/test_apple_vm.py
+
+# Modeled loopback API only. Hardware-backed guests use flash-mac.
+dev-mac:
+    #!/bin/bash
+    set -euo pipefail
+    echo 'Orion modeled API only. Use just flash-mac for hardware. Stop with Ctrl+C.'
+    cargo build --locked -q -p orion-control --features dev-fake
+    export ORION__ENVIRONMENT="${ORION__ENVIRONMENT-development}"
+    export ORION__CONTROL__PROJECT_ID="${ORION__CONTROL__PROJECT_ID-prj_018f7465-04d4-7000-8000-000000000001}"
+    if [[ -z "${ORION__CONTROL__TOKEN+x}" ]]; then
+        token="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+        export ORION__CONTROL__TOKEN="$token"
+        echo 'Private throwaway token generated. For a client, export a shared development token before starting.'
+    fi
+    exec target/debug/orion-control serve
+
 flash-mac-build:
     python3 -u tests/conformance/runtime/flash/apple.py build
 
@@ -69,3 +96,6 @@ flash-mac:
 
 flash-mac-run module arg="0":
     python3 -u tests/conformance/runtime/flash/apple.py run -- {{quote(module)}} {{quote(arg)}}
+
+benchmark-mac samples="300":
+    python3 -u tests/conformance/runtime/flash/apple.py benchmark {{quote(samples)}}

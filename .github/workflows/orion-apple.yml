@@ -42,6 +42,9 @@ jobs:
           python3 tests/conformance/runtime/flash/test_apple.py
           python3 -u tests/conformance/runtime/flash/apple.py ci
           if [[ "$(sysctl -n kern.hv_support)" = 1 ]]; then
+            unset ORION_SOURCE_RECORD
+            python3 tests/conformance/runtime/flash/test_apple_vm.py
+            python3 -u tests/conformance/runtime/flash/apple.py benchmark 3
             echo 'Native Flash VM execution passed.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Signed host refusal passed. Hardware execution still requires a physical Mac.' >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,7 @@
 """Local safety and image tests. These tests never imply a VM boot."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -11,6 +12,8 @@ import unittest
 from unittest.mock import patch
 
 import apple
+import apple_benchmark
+import build
 from apple_image import check_elf, compiler_host
 
 
@@ -28,6 +31,45 @@ def fixture():
 
 
 class AppleGuest(unittest.TestCase):
+    def test_system_roots_only_for_unconfigured_mac_python(self):
+        with patch.object(build.sys, "platform", "darwin"), patch.dict(os.environ, clear=True), \
+                patch.object(build.ssl, "get_default_verify_paths") as paths, \
+                patch.object(build.ssl, "create_default_context") as context:
+            paths.return_value.cafile = paths.return_value.capath = None
+            self.assertIs(build.registry_context(), context.return_value)
+            context.assert_called_once_with(cafile="/etc/ssl/cert.pem")
+            for key in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+                with patch.dict(os.environ, {key: "/custom"}):
+                    self.assertIsNone(build.registry_context())
+            paths.return_value.cafile = "/configured"
+            self.assertIsNone(build.registry_context())
+            context.assert_called_once()
+
+    def test_benchmark_rejects_incomplete_samples_and_uses_nearest_rank(self):
+        row = [[1]*7, list(range(1, 101))]
+        self.assertEqual(apple_benchmark.decode(json.dumps(row)), row)
+        for bad in ([], [row[0], row[1][:-1]], [[True]*7, row[1]], [[0]*7, row[1]],
+                    [[1]*8, row[1]], [[30_000_000_000]*7, row[1]]):
+            with self.assertRaises(SystemExit):
+                apple_benchmark.decode(json.dumps(bad))
+        with self.assertRaises(SystemExit):
+            apple_benchmark.decode(b"incomplete")
+        self.assertEqual(apple_benchmark.summary(row[1][::-1]), (100, 1, 50.5, 50.5, 95, 99, 100))
+
+    def test_benchmark_fails_closed_and_reaps_invalid_worker(self):
+        with patch.object(apple_benchmark.sp, "Popen") as start:
+            worker = start.return_value.__enter__.return_value
+            worker.returncode = None
+            worker.stdout.readline.side_effect = TimeoutError("deadline")
+            with self.assertRaises(TimeoutError):
+                apple_benchmark.sample("/host", "/tmp", {})
+            worker.kill.assert_called_once()
+            start.return_value.__exit__.assert_called_once()
+        for count in ("0", "1001"):
+            with patch.object(apple.sys, "argv", ["apple.py", "benchmark", count]):
+                with self.assertRaisesRegex(SystemExit, "VM samples"):
+                    apple.main()
+
     def test_only_arm_pie_and_relative_data_relocations(self):
         check_elf(fixture())
         for offset, value in [(0, 0), (16, 2), (18, 62), (24, 0), (32, 401),
@@ -86,7 +128,7 @@ class AppleGuest(unittest.TestCase):
                 apple.module_bytes(fifo)
 
     def test_run_fails_before_build_without_hardware(self):
-        for mode in (["verify"], ["run", "any.wasm", "9"]):
+        for mode in (["verify"], ["run", "any.wasm", "9"], ["benchmark"]):
             with patch.object(apple.sys, "argv", ["apple.py", *mode]), \
                     patch.object(apple, "native", return_value=False), \
                     patch.object(apple, "stage") as stage:

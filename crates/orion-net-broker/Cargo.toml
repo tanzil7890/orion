@@ -7,7 +7,8 @@ publish = false
 [lints]
 workspace = true
 
-[dependencies]
+# The broker itself is Linux-only. Keep libcurl and its TLS toolchain there.
+[target.'cfg(target_os = "linux")'.dependencies]
 orion-errors.workspace = true
 orion-policy.workspace = true
 curl = "0.4.49"

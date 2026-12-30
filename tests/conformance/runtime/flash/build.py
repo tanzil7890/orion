@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import subprocess
+import sys
 import tarfile
 import tomllib
 import urllib.request
@@ -29,9 +31,19 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+def registry_context():
+    # Some native Python installers leave both OpenSSL trust paths empty.
+    # Keep explicit overrides and use the system CA bundle only in that case.
+    if sys.platform == "darwin" and not {"SSL_CERT_FILE", "SSL_CERT_DIR"} & os.environ.keys():
+        paths = ssl.get_default_verify_paths()
+        if not paths.cafile and not paths.capath:
+            return ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+    return None
+
+
 def download(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Orion-qualification"})
-    with urllib.request.urlopen(req, timeout=30) as response:
+    with urllib.request.urlopen(req, timeout=30, context=registry_context()) as response:
         data = response.read(2 ** 21 + 1)
     require(len(data) <= 2 ** 21, "oversized registry response")
     return data

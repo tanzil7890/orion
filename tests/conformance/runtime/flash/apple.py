@@ -1,5 +1,6 @@
 """Build, sign and run a local Flash VM on native Apple Silicon."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import os
 from pathlib import Path
@@ -11,11 +12,13 @@ import stat
 import subprocess as sp
 import sys
 import tempfile
+from time import perf_counter
 
 if sys.version_info < (3, 11):
     raise SystemExit("Use Python 3.11 or newer.")
 from build import ADAPTER, APPLE_OUT, MAC, PIN, ROOT, cargo, require, stage, verify_lock
 from apple_image import build_guest
+from apple_benchmark import benchmark
 
 SIGN = "/usr/bin/codesign"
 SUPPORT = ["/usr/sbin/sysctl", "-n", "kern.hv_support"]
@@ -41,9 +44,12 @@ def check_entitlements(raw):
 def build_host(image):
     work = APPLE_OUT / "host"
     verify_lock(work)
+    start = perf_counter()
     for op in ("test", "build"):
         cargo(work, op, "--frozen", "--release", "--target", MAC,
               ORION_GUEST=str(image), CARGO_TARGET_DIR=str(work/"target"))
+    print(f"Host tests and build {(perf_counter()-start)*1000:.1f} ms")
+    start = perf_counter()
     host = work / "target" / MAC / "release/orion-flash-host"
     plist = ADAPTER / "apple/entitlements.plist"
     check_entitlements(plist.read_bytes())
@@ -57,6 +63,7 @@ def build_host(image):
         sp.run([SIGN, "-d", "--entitlements", str(signed), "--xml", str(host)],
                check=True, timeout=10)
         check_entitlements(signed.read_bytes())
+    print(f"Signing and verification {(perf_counter()-start)*1000:.1f} ms")
     print("PASS native host unit tests, build, signature and hypervisor entitlement")
     return host
 
@@ -72,11 +79,17 @@ def module_bytes(path):
         return data
 
 
-def launch(host, *, arg=None, data=b"", denied=False):
-    argv = ["verify"] if arg is None else ["run", str(arg)]
+@contextmanager
+def worker_context():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory(prefix="orion-flash-") as tmp:
-        result = sp.run([str(host), *argv], cwd=tmp, env={"PATH": "/usr/bin:/bin", "TMPDIR": tmp},
+        yield tmp, {"PATH": "/usr/bin:/bin", "TMPDIR": tmp}
+
+
+def launch(host, *, arg=None, data=b"", denied=False):
+    argv = ["verify"] if arg is None else ["run", str(arg)]
+    with worker_context() as (tmp, env):
+        result = sp.run([str(host), *argv], cwd=tmp, env=env,
                         input=data, capture_output=True, timeout=30)
     if denied:
         require(result.returncode == 3 and result.stdout == b"" and result.stderr == DENIAL,
@@ -101,15 +114,18 @@ def main():
     modes = parser.add_subparsers(dest="mode", required=True)
     for name in ("resolve", "guest", "build", "verify", "ci"):
         modes.add_parser(name)
+    modes.add_parser("benchmark").add_argument("samples", type=int, nargs="?", default=300)
     run = modes.add_parser("run")
     run.add_argument("module", type=Path)
     run.add_argument("arg", type=int)
     args = parser.parse_args()
+    if args.mode == "benchmark":
+        require(1 <= args.samples <= 1000, "Use 1 to 1000 VM samples")
     available = False
     data = b""
     if args.mode not in ("guest", "resolve"):
         available = native()
-        if args.mode in ("verify", "run"):
+        if args.mode in ("verify", "run", "benchmark"):
             require(available, "No hardware virtualization. Local Flash execution refused.")
         if args.mode == "run":
             require(-(2**31) <= args.arg < 2**31, "Argument must fit i32")
@@ -129,12 +145,16 @@ def main():
 
 def execute(args, available, data):
     print("Preparing pinned Flash inputs with Rust", PIN["toolchain"])
+    start = perf_counter()
     stage("guest", args.cache, apple=True)
     if args.mode != "guest":
         stage("host", args.cache, apple=True)
     if args.mode == "resolve":
         return
+    print(f"Dependency preparation {(perf_counter()-start)*1000:.1f} ms")
+    start = perf_counter()
     image = build_guest()
+    print(f"Guest build and validation {(perf_counter()-start)*1000:.1f} ms")
     if args.mode == "guest":
         return
     host = build_host(image)
@@ -147,6 +167,12 @@ def execute(args, available, data):
         launch(host, denied=True)
         return
     revision = sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if sp.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        revision += " (working tree modified)"
+    if args.mode == "benchmark":
+        print("Native Apple Silicon Flash benchmark", revision)
+        benchmark(host, args.samples, worker_context)
+        return
     print(launch(host).decode("ascii"), end="")
     # Start a second process via the public stdin path. A fresh counter must
     # contribute zero to run(-41, counter) even after the previous rewind.
