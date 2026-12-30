@@ -78,6 +78,7 @@ impl Broker {
             Action::Hibernate | Action::Resume => {
                 // One signed command is in flight. All file, network, tool
                 // and secret calls finish synchronously on this same session.
+                let start = Instant::now();
                 let dir = &s.dir;
                 let end = until(cmd.deadline);
                 let context = self.vault.context(dir, cmd.lease, digest)?;
@@ -93,9 +94,22 @@ impl Broker {
                 if matches!(cmd.action, Action::Hibernate) {
                     let point = SafePoint::acquire(context, workspace, end)?;
                     reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
-                    let bytes = read_image(channel).map_err(unavailable)?;
-                    s.owner
-                        .commit(point, bytes, keys, keys.signer(), revalidate)?;
+                    let prepared = Instant::now();
+                    let image = read_image(channel).map_err(unavailable);
+                    let received = Instant::now();
+                    let result = image.and_then(|bytes| {
+                        s.owner
+                            .commit(point, bytes, keys, keys.signer(), revalidate)
+                    });
+                    // Fixed timing fields only, with no VM data or identifiers.
+                    eprintln!(
+                        "ORION_CHECKPOINT_US barrier={} receive={} publish={} ok={}",
+                        (prepared - start).as_micros(),
+                        (received - prepared).as_micros(),
+                        received.elapsed().as_micros(),
+                        result.is_ok()
+                    );
+                    result?;
                 } else {
                     let workspace = Zeroizing::new(workspace);
                     let data = if s.owner.legacy()? {
@@ -120,6 +134,10 @@ impl Broker {
                     };
                     reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
                     write_image(channel, &data).map_err(unavailable)?;
+                    eprintln!(
+                        "ORION_CHECKPOINT_US resume_send={}",
+                        start.elapsed().as_micros()
+                    );
                 }
             }
             Action::Discard | Action::Terminate => {

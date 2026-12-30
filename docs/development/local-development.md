@@ -22,7 +22,10 @@ partitions, exercise recovery after an interrupted transfer and remove the
 fixtures on exit. Use [the inspector example](../architecture/snapshot-format-v1.md#reproduce-the-contract)
 to verify signed metadata offline. The [corruption procedure](../operations/snapshot-corruption.md)
 explains quota errors, quarantine and safe recovery. Use
-`just benchmark-snapshot` for the separate optimized measurement.
+`just benchmark-snapshot` for the optimized cache measurement and
+`just benchmark-snapshot-commit` for one-use storage in the development
+build. The optional `just benchmark-snapshot-remote` needs curl and HTTPS
+access to the pinned public Orion fixture. See [methodology and timings](../benchmarks/snapshot-restore.md).
 [Brokered hibernate and resume](../security/capability-model.md#hibernate-resume-and-delete)
 require the qualified Linux host. The Mac API remains a lifecycle model.
 

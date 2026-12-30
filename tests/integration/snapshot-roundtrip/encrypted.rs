@@ -124,8 +124,14 @@ fn published(root: &Path) -> [PathBuf; 4] {
 // Frozen once from committed() with the public synthetic test root. Never
 // re-sign or re-encrypt here: the reader must still understand the original
 // receipt, envelope, key derivation and associated data for both chunks.
+const FROZEN: &[u8] = include_bytes!("../../contract/snapshot-format/encrypted-v1.json");
+
 #[test]
 fn restore_frozen_encrypted_v1() {
+    restore_fixture(FROZEN);
+}
+
+fn restore_fixture(input: &[u8]) {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Frozen {
@@ -134,10 +140,7 @@ fn restore_frozen_encrypted_v1() {
         memory: String,
         workspace: String,
     }
-    let frozen: Frozen = serde_json::from_str(include_str!(
-        "../../contract/snapshot-format/encrypted-v1.json"
-    ))
-    .unwrap();
+    let frozen: Frozen = serde_json::from_slice(input).unwrap();
     let root = root();
     let dir = root.path().join("checkpoint");
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
@@ -350,5 +353,49 @@ fn tampering_with_each_published_file_fails_before_key_release() {
             Some(expected)
         );
         assert_eq!(provider.requests.load(Ordering::Relaxed), 0);
+    }
+}
+
+// Entirely separate from the large local workload. Time HTTPS to a fixed
+// public Orion fixture, then verify exact pinned bytes before importing.
+#[test]
+#[ignore = "manual HTTPS benchmark of the public synthetic Orion fixture"]
+fn remote_fixture_benchmark() {
+    const URL: &str = concat!(
+        "https://raw.githubusercontent.com/tanzil7890/orion/",
+        "d2dbcc239c7d4f762f33b2f3c7e3986a9505c4bb/",
+        "tests/contract/snapshot-format/encrypted-v1.json"
+    );
+    let mut fetch = Vec::new();
+    let mut total = Vec::new();
+    for _ in 0..31 {
+        let start = Instant::now();
+        let response = std::process::Command::new("curl")
+            .args([
+                "--disable",
+                "--proto",
+                "=https",
+                "--tlsv1.2",
+                "--connect-timeout",
+                "5",
+                "--max-time",
+                "12",
+                "--max-filesize",
+                "4096",
+                "--fail",
+                "--silent",
+                "--show-error",
+                URL,
+            ])
+            .output()
+            .unwrap();
+        assert!(response.status.success(), "HTTPS fixture fetch failed");
+        assert!(response.stdout == FROZEN, "unexpected fixture bytes");
+        fetch.push(start.elapsed().as_nanos());
+        restore_fixture(&response.stdout);
+        total.push(start.elapsed().as_nanos());
+    }
+    for (path, ns) in [("https_fetch", fetch), ("https_and_restore", total)] {
+        crate::snapshot_restore::report(path, ns, IMAGE.len(), WORKSPACE.len());
     }
 }

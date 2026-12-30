@@ -5,7 +5,7 @@
 //! the timer. OS caches remain warm. Loopback is a transport proxy only.
 //! There is no WAN, VM startup or one-use service activation in these samples.
 use crate::{
-    CheckpointContext, RestoreCheck, SafePoint, VerifiedManifest, commit, fixture, restore,
+    CheckpointContext, Lineage, RestoreCheck, SafePoint, VerifiedManifest, commit, fixture, restore,
 };
 use orion_artifacts::{Descriptor, Store, copy_verified};
 use orion_cas::{Cas, Limits};
@@ -100,17 +100,7 @@ fn sample(
 #[test]
 #[ignore = "manual release measurement of local and loopback checkpoint reads"]
 fn snapshot_restore_benchmark() {
-    let capture = fixture::capture();
-    let source = CheckpointContext {
-        scope: capture.scope,
-        sandbox_id: capture.sandbox_id,
-        generation: capture.generation,
-        fence: capture.fence,
-        template_digest: capture.template_digest,
-        policy_digest: capture.policy_digest,
-        eligibility_digest: capture.eligibility_digest,
-        cpu_compatibility_domain: capture.cpu_compatibility_domain,
-    };
+    let source = source();
     let destination = CheckpointContext {
         generation: source.generation.next().unwrap().next().unwrap(),
         ..source
@@ -175,16 +165,79 @@ fn snapshot_restore_benchmark() {
         // The origin is now offline. A false cache hit fails the trial.
         hit.push(sample(&proxy, &cache, &receipt, &mut check, &image));
     }
-    for (path, mut ns) in [("hit", hit), ("local_miss", miss), ("loopback_proxy", tcp)] {
-        ns.sort_unstable();
-        let q = |p: usize| ns[(ns.len() * p).div_ceil(100) - 1];
-        println!(
-            "ORION_SNAPSHOT_NS {}",
-            serde_json::json!({
-                "path": path, "n": ns.len(), "memory_bytes": image.len(), "workspace_bytes": workspace.len(),
-                "min": ns[0], "mean": ns.iter().sum::<u128>() / ns.len() as u128, "median": q(50),
-                "p95": q(95), "p99": q(99), "max": q(100),
-            })
-        );
+    for (path, ns) in [("hit", hit), ("local_miss", miss), ("loopback_proxy", tcp)] {
+        report(path, ns, image.len(), workspace.len());
     }
+}
+
+pub(super) fn report(path: &str, mut ns: Vec<u128>, memory_bytes: usize, workspace_bytes: usize) {
+    ns.sort_unstable();
+    let q = |p: usize| ns[(ns.len() * p).div_ceil(100) - 1];
+    println!(
+        "ORION_SNAPSHOT_NS {}",
+        serde_json::json!({
+            "path": path, "n": ns.len(), "memory_bytes": memory_bytes, "workspace_bytes": workspace_bytes,
+            "min": ns[0], "mean": ns.iter().sum::<u128>() / ns.len() as u128, "median": q(50),
+            "p95": q(95), "p99": q(99), "max": q(100),
+        })
+    );
+}
+
+fn source() -> CheckpointContext {
+    let capture = fixture::capture();
+    CheckpointContext {
+        scope: capture.scope,
+        sandbox_id: capture.sandbox_id,
+        generation: capture.generation,
+        fence: capture.fence,
+        template_digest: capture.template_digest,
+        policy_digest: capture.policy_digest,
+        eligibility_digest: capture.eligibility_digest,
+        cpu_compatibility_domain: capture.cpu_compatibility_domain,
+    }
+}
+
+#[test]
+#[ignore = "manual measurement with the broker's development profile"]
+fn snapshot_publication_benchmark() {
+    let source = source();
+    let destination = CheckpointContext {
+        generation: source.generation.next().unwrap().next().unwrap(),
+        ..source
+    };
+    let keys = DevelopmentKeys::new(&[7; 32]).unwrap();
+    let image = vec![0x5a; 1536 * 1024];
+    let workspace = b"synthetic workspace";
+    let mut commits = Vec::new();
+    let mut consumes = Vec::new();
+    for _ in 0..31 {
+        let root = tempfile::Builder::new()
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut owner = Lineage::open(root.path()).unwrap();
+        let bytes = image.clone();
+        let point =
+            SafePoint::acquire(source, workspace.to_vec(), Instant::now() + TIMEOUT).unwrap();
+        let start = Instant::now();
+        owner
+            .commit(point, bytes, &keys, keys.signer(), || Ok(()))
+            .unwrap();
+        commits.push(start.elapsed().as_nanos());
+        drop(owner);
+        let mut owner = Lineage::open(root.path()).unwrap();
+        let check = RestoreCheck {
+            destination,
+            workspace,
+            keys: &keys,
+            public_key: keys.signer().public_key().as_ref(),
+            deadline: Instant::now() + TIMEOUT,
+        };
+        let start = Instant::now();
+        let restored = owner.restore(&check, || Ok(())).unwrap();
+        consumes.push(start.elapsed().as_nanos());
+        assert!(restored.as_slice() == image);
+    }
+    report("commit", commits, image.len(), workspace.len());
+    report("consume", consumes, image.len(), workspace.len());
 }

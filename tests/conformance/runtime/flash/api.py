@@ -98,8 +98,10 @@ def ready(n):
 
 def finish(op, state):
     def done():
-        value = request(BASE + "/operations/" + op["id"])[0]["state"]
+        operation = request(BASE + "/operations/" + op["id"])[0]
+        value = operation["state"]
         assert value in ("pending", "running", "succeeded"), value
+        assert operation.get("error") != "outcome_unknown", (op["kind"], "outcome_unknown")
         return value == "succeeded"
     wait(done)
     path = BOXES + "/" + op["resource_id"]
@@ -432,6 +434,12 @@ def brokered():
         log = run("journalctl", "-u", unit, "-o", "cat", "--no-pager")
         assert all(secret not in log for secret in (TOKEN, token, signature))
         assert ctl("show", unit, "-p", "LimitCORE", "--value") == "0"
+    journal = run("journalctl", "-u", BROKER, "-o", "cat", "--no-pager")
+    timings = [line for line in journal.splitlines() if line.startswith("ORION_CHECKPOINT_US ")]
+    assert len([line for line in timings if line.endswith("ok=true")]) == 6
+    assert len([line for line in timings if "resume_send=" in line]) == 1
+    for line in timings:
+        print(line)
     print("PASS sleeping deletion, journal redaction and disabled core dumps")
 
 

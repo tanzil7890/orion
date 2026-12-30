@@ -41,6 +41,11 @@ unused_must_use = "deny"
 dbg_macro = "deny"
 todo = "deny"
 
+# The development broker verifies every stored byte several times inside
+# a fixed one-second lifecycle deadline. Keep the checks and optimize hashing.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 overflow-checks = true
 panic = "abort"

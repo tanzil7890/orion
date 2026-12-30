@@ -107,3 +107,11 @@ benchmark-mac samples="300":
 # Artifact load and decryption only. No VM or external network.
 benchmark-snapshot:
     cargo test --locked --release -p orion-snapshot snapshot_restore_benchmark -- --ignored --nocapture
+
+# Opt-in network check against a fixed, public Orion compatibility fixture.
+benchmark-snapshot-remote:
+    cargo test --locked --release -p orion-snapshot encrypted::remote_fixture_benchmark -- --exact --ignored --nocapture
+
+# Match the broker's development build for the local publication path.
+benchmark-snapshot-commit:
+    cargo test --locked -p orion-snapshot snapshot_publication_benchmark -- --ignored --nocapture
