@@ -17,7 +17,19 @@ CI also runs `just test-runner` on an unprivileged Linux runner and
 introduction has no previous schema on main. Later comparisons use the base
 commit. A deliberate deletion and a stale generated fixture must be rejected.
 The handbook progress checker compares the work list and handoff sections
-across the two filenames.
+across the two filenames, including Milestone 5.
+
+`just test-snapshot` runs the signed manifest, local storage, corruption,
+concurrency, cache integration and inspector suites on macOS and Linux.
+Linux additionally checks the image budget against the Flash transport.
+The workspace gate and hosted Mac run the portable suite without a VM
+or external key service. The three manual performance tests run separately
+with the [benchmark recipes](../benchmarks/snapshot-restore.md).
+The Linux API job verifies private object modes and digests after stopping
+both runners and the broker, then checks recovery and rejection of altered
+receipts, encrypted memory, filesystem objects and live workspace data.
+It publishes timing fields without guest contents or keys. This qualification
+requires an actual Linux KVM host.
 
 ## Work branch checks
 
@@ -35,7 +47,7 @@ tests on newly provisioned, trusted GitHub-hosted VMs.
 ## Apple Silicon development checks
 
 The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
-and the trusted Milestone 4.1 branch. Its Linux job audits both target graphs
+and the named Milestone 4.1 and 5 work branches. Its Linux job audits both target graphs
 and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without

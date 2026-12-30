@@ -59,7 +59,9 @@ fn enforce_taint_before_copy_even_on_reopen() {
             Err(Code::Forbidden)
         ));
     }
-    assert!(!s.dir.join("state").exists());
+    for name in ["state", "checkpoint", "checkpoint.pending"] {
+        assert!(!s.dir.join(name).exists());
+    }
 }
 #[test]
 fn verify_every_frame_and_retire_replayed_session() {
@@ -100,4 +102,33 @@ fn verify_every_frame_and_retire_replayed_session() {
     write_frame(&mut channel, &cmd).unwrap();
     assert!(read_frame::<Reply>(&mut channel).is_err());
     assert!(task.join().unwrap().is_err());
+}
+
+#[test]
+fn exposure_after_initial_barrier_prevents_publication() {
+    let root = tempfile::tempdir().unwrap();
+    let (issuer, broker, mut cmd) = setup(root.path());
+    let mut session = broker.open(&cmd).unwrap();
+    let path = session.dir.clone();
+    cmd.action = Action::Hibernate;
+    issuer.bind(&mut cmd, monotonic_ms()).unwrap();
+    let (server, client) = UnixStream::pair().unwrap();
+    let end = until(cmd.deadline);
+    let mut receiver = Channel::new(server, end);
+    let mut sender = Channel::new(client, end);
+    std::thread::scope(|threads| {
+        let request = threads.spawn(|| broker.handle(&mut session, &cmd, &mut receiver));
+        read_frame::<Reply>(&mut sender)
+            .unwrap()
+            .verify(&cmd)
+            .unwrap();
+        // Simulate a new fail-closed exposure marker while the VM is frozen.
+        fs::write(path.join("taint"), "SnapshotBlocked").unwrap();
+        write_image(&mut sender, b"synthetic checkpoint").unwrap();
+        assert!(matches!(request.join().unwrap(), Err(Code::Forbidden)));
+    });
+    assert!(path.join("taint").exists());
+    for name in ["state", "checkpoint", "checkpoint.pending"] {
+        assert!(!path.join(name).exists());
+    }
 }

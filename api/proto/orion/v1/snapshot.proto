@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package orion.v1;
+
+import "orion/v1/common.proto";
+
+// Reference and compatibility metadata only. The resource key names the
+// sandbox, generation and fence at capture. A reference grants no authority.
+message Snapshot {
+  ResourceKey key = 1;
+  string snapshot_id = 2;
+  string snapshot_type = 3;
+  uint32 snapshot_format_version = 4;
+  string manifest_digest = 5;
+  uint64 manifest_size = 6;
+  string runtime_backend = 7;
+  string runtime_backend_version = 8;
+  uint32 guest_abi_version = 9;
+  string host_os = 10;
+  string architecture = 11;
+  string cpu_compatibility_domain = 12;
+  string template_digest = 13;
+}
+
+// Preserve the exact signed bytes. V1 is a canonical JSON envelope of at
+// most 64 KiB. Verify against an independent key and capture before use.
+message SignedSnapshotManifest {
+  bytes canonical_envelope = 1;
+}

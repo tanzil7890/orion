@@ -1,5 +1,7 @@
 # 0012 · Keep raw credentials out of recoverable lineages
 
+The following recovery format is historical for new writes. [ADR 0016](0016-one-use-encrypted-checkpoints.md) retains the exposure rules and describes the current format and read-only legacy path.
+
 The development provider signs bounded messages by reference. It creates
 an ephemeral key for each activation. Revocation drops the key and persists
 a marker outside the writable mount. The next activation honors revocation.

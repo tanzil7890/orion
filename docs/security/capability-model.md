@@ -62,7 +62,7 @@ enforcing AppArmor.
    `bundle`. Protect those files, the policy and the revision from service
    writes. Each policy change needs a new revision, regenerated bundle and
    a deployment restart after draining old leases. Outstanding checkpoints
-   require their original policy, key and compatible guest build.
+   require their original policy, key, host boot and compatible guest build.
 4. Set `ORION__ENVIRONMENT=development`, the existing loopback address,
    token and project variables, and `ORION__CONTROL__RUNTIME=flash-brokered`.
    Start the broker and control service before starting the workers. Wait
@@ -181,11 +181,14 @@ request IDs and counts. URLs, tool payloads and credentials are excluded.
 1. Read the current ETag. POST an empty request to the sandbox path
    suffixed with `:hibernate`. Supply If-Match and a fresh Idempotency-Key.
    Wait for the operation and the `hibernated` phase. The active runner
-   exits. Only successful publication counts as a checkpoint.
+   exits. Only successful publication counts as a checkpoint. The broker
+   seals the VM image and a sorted copy of the locked workspace, signs the
+   manifest, then publishes the complete directory atomically.
 2. With a spare available, obtain a new ETag and POST `:resume` with a
    different idempotency key. Wait for `ready`. A fresh runner restores
    actual VM state and receives new identity material. The workspace stays
-   on the same host. The previous Wasm store has already been discarded.
+   on the same host. Its exact bytes and revocation status must match the
+   checkpoint. The previous Wasm store has already been discarded.
 3. DELETE with a fresh ETag and key from either state. An uncertain
    operation requires inspection before any further action. Resume uses a
    single-use image and can lose it if a worker dies during delivery.
@@ -193,7 +196,7 @@ request IDs and counts. URLs, tool payloads and credentials are excluded.
    profile has no control restart, host migration or remote backup support.
 
 See [the trust decision](../adr/0011-host-capability-brokers.md) and
-[the checkpoint decision](../adr/0012-secret-exposure-and-checkpoint-eligibility.md)
+[the checkpoint decision](../adr/0016-one-use-encrypted-checkpoints.md)
 for failure behavior. Test coverage lives in
 [the capability suite](../../tests/conformance/capabilities),
 [security tests](../../tests/security) and

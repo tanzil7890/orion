@@ -1,0 +1,25 @@
+{
+  "capture": {
+    "scope": {
+      "org": "org_018f7465-04d4-7000-8000-000000000001",
+      "project": "prj_018f7465-04d4-7000-8000-000000000002"
+    },
+    "snapshot_id": "snp_018f7465-04d4-7000-8000-000000000004",
+    "sandbox_id": "sbx_018f7465-04d4-7000-8000-000000000003",
+    "lineage": "sbx_018f7465-04d4-7000-8000-000000000003",
+    "generation": 1,
+    "fence": 1,
+    "template_digest": "sha256:5cde0f1298f41f7d1c8b907a36992a7a513225a2615bd6e307bf1a9149b06b40",
+    "policy_digest": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
+    "eligibility_digest": "sha256:b3e3235819a0b2ff20586944b987032aed632a7e652281fe293b8848720e4add",
+    "cpu_compatibility_domain": "sha256:ac981f89a4008048a272dc5d954b5c447f9cd24c345ae45033d054ee810c568f"
+  },
+  "descriptor": {
+    "digest": "sha256:8fecb27c59b9dba0c814e75bd422934ef3f1cbfa72ee370b0031cff7215eb5dd",
+    "size": 1942,
+    "media_type": "manifest",
+    "compression": "none",
+    "encryption": "none"
+  },
+  "public_key": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+}

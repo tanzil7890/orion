@@ -1,0 +1,18 @@
+[package]
+name = "orion-crypto"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+development = []
+
+[dependencies]
+orion-artifacts.workspace = true
+orion-errors.workspace = true
+ring.workspace = true
+zeroize.workspace = true

@@ -472,10 +472,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-artifacts"
+version = "0.1.0-dev"
+dependencies = [
+ "hex",
+ "orion-domain",
+ "orion-errors",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "orion-broker"
 version = "0.1.0-dev"
 dependencies = [
  "hex",
+ "orion-artifacts",
+ "orion-crypto",
  "orion-domain",
  "orion-errors",
  "orion-exec",
@@ -484,11 +498,25 @@ dependencies = [
  "orion-policy",
  "orion-protocol",
  "orion-secret-broker",
+ "orion-snapshot",
  "ring",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "orion-cas"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-artifacts",
+ "orion-domain",
+ "orion-errors",
+ "rustix",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]
@@ -509,6 +537,16 @@ dependencies = [
  "serde_json",
  "subtle",
  "tokio",
+]
+
+[[package]]
+name = "orion-crypto"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-artifacts",
+ "orion-errors",
+ "ring",
+ "zeroize",
 ]
 
 [[package]]
@@ -643,6 +681,25 @@ dependencies = [
  "orion-errors",
  "orion-policy",
  "ring",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "orion-snapshot"
+version = "0.1.0-dev"
+dependencies = [
+ "hex",
+ "orion-artifacts",
+ "orion-cas",
+ "orion-crypto",
+ "orion-domain",
+ "orion-errors",
+ "orion-protocol",
+ "ring",
+ "rustix",
+ "serde",
+ "serde_json",
  "tempfile",
  "zeroize",
 ]
@@ -856,6 +913,19 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "snapshot-inspector"
+version = "0.1.0-dev"
+dependencies = [
+ "hex",
+ "orion-artifacts",
+ "orion-snapshot",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "socket2"

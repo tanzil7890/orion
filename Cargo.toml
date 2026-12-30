@@ -2,6 +2,10 @@
 resolver = "3"
 default-members = ["services/orion-control", "services/orion-node"]
 members = [
+    "crates/orion-artifacts",
+    "crates/orion-cas",
+    "crates/orion-snapshot",
+    "crates/orion-crypto",
     "services/orion-broker",
     "crates/orion-exec",
     "crates/orion-secret-broker",
@@ -22,6 +26,7 @@ members = [
     "crates/orion-errors",
     "services/orion-control",
     "tools/xtask",
+    "tools/snapshot-inspector",
 ]
 
 [workspace.package]
@@ -35,6 +40,11 @@ unused_must_use = "deny"
 [workspace.lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+
+# The development broker verifies every stored byte several times inside
+# a fixed one-second lifecycle deadline. Keep the checks and optimize hashing.
+[profile.dev.package.sha2]
+opt-level = 3
 
 [profile.release]
 overflow-checks = true
@@ -69,3 +79,8 @@ orion-fs-broker = { version = "=0.1.0-dev", path = "crates/orion-fs-broker" }
 orion-net-broker = { version = "=0.1.0-dev", path = "crates/orion-net-broker" }
 orion-secret-broker = { version = "=0.1.0-dev", path = "crates/orion-secret-broker" }
 orion-exec = { version = "=0.1.0-dev", path = "crates/orion-exec" }
+orion-artifacts = { version = "=0.1.0-dev", path = "crates/orion-artifacts" }
+orion-cas = { version = "=0.1.0-dev", path = "crates/orion-cas" }
+orion-snapshot = { version = "=0.1.0-dev", path = "crates/orion-snapshot" }
+orion-crypto = { version = "=0.1.0-dev", path = "crates/orion-crypto" }
+zeroize = "1"

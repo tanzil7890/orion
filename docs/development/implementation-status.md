@@ -68,31 +68,42 @@ retains the isolated service, authenticated execution and brokered recovery.
 
 ## Milestone 5 handoff
 
-Start with `git fetch origin`, `git status -sb` and `git rev-parse HEAD origin/main`.
-Use the merged state of [PR #8](https://github.com/tanzil7890/orion/pull/8)
-or its successor on main. Check [architecture](../../ARCHITECTURE.md),
-[the runner protocol](../architecture/node-runner.md), ADRs
-[0010](../adr/0010-flash-qualification.md), [0011](../adr/0011-host-capability-brokers.md)
-and [0012](../adr/0012-secret-exposure-and-checkpoint-eligibility.md), then
-read handbook sections 14, 15, Milestone 5 and 37.3. Packages 22–23 are
-planned. No portable recovery or production key provider exists.
+**Milestone 5 is verified for same-host Linux Flash v2 development.**
+[Revision 9c883af](https://github.com/tanzil7890/orion/commit/9c883afd6b98672295fb4e301f8e1028da549de6)
+passed the [KVM recovery and 21,000-cycle job](https://github.com/tanzil7890/orion/actions/runs/52710757756/job/163132113740),
+[isolation tests](https://github.com/tanzil7890/orion/actions/runs/52710757756/job/163132114050)
+and [workspace checks](https://github.com/tanzil7890/orion/actions/runs/52710757988/job/163132114575).
+The physical M3 also passed `just test-mac`, including a real VM boot.
+Its snapshots remain process-local.
 
-1. **Package 22** defines a canonical versioned manifest in
-   `api/proto/orion/v1/snapshot.proto` and `crates/orion-snapshot/src/manifest.rs`.
-   Define descriptors and a store interface in `crates/orion-artifacts`.
-   Add bounded streaming verification, atomic admission, quarantine, pins
-   and eviction in `crates/orion-cas`. Test malformed, corrupt, truncated and
-   oversized inputs, interrupted writes, competing admissions and pin/GC races.
-2. **Package 23** builds on that contract. Reuse
-   [the image codec](../../crates/orion-runtime-flash/qualification/image.rs)
-   and [the existing envelope](../../services/orion-broker/src/store.rs).
-   Preserve the [broker checks](../../services/orion-broker/src/service.rs),
-   lease and tenant binding, one-use consumption and secret exposure barriers.
-   Add key management in `crates/orion-crypto`, quiescence, two-phase publication,
-   authorization and compatibility checks before mapping, and reseeding.
-   Prove the round trip after runner replacement. Reject wrong tenants,
-   unsupported formats and partial commits. Maintain golden fixtures and
-   separate cache-hit, miss and remote-fetch measurements.
+The starting revision is [the merge of PR #8](https://github.com/tanzil7890/orion/commit/9ac52d53929b9fa73f07a74b33f0fb3eb95d3af9).
+Check `git status -sb` and `git rev-parse HEAD origin/main` after fetching.
+Read handbook sections 14, 15, Milestone 5 and 37.3 alongside
+[the architecture](../../ARCHITECTURE.md) and [runner protocol](../architecture/node-runner.md).
+
+1. **Package 22** adds a [signed manifest and inspector](../architecture/snapshot-format-v1.md),
+   [scoped artifact port](../../crates/orion-artifacts/src/store.rs) and
+   [local origin and cache](../../crates/orion-cas/src/lib.rs).
+   See [ADR 0014](../adr/0014-versioned-signed-snapshots.md),
+   [ADR 0015](../adr/0015-content-addressed-local-cache.md) and the
+   [corruption procedure](../operations/snapshot-corruption.md).
+   On the physical Apple M3, `just test-snapshot` passed all 35 tests.
+   The nine concurrency and capacity tests passed 25 consecutive runs.
+   Coverage includes process exit during upload, independent locks, quota
+   exhaustion, corruption quarantine, rejection of writable published files,
+   wrong tenant and fence, cold fill and offline cache hits. These tests use
+   synthetic opaque chunks.
+2. **Package 23** connects the [one-use encrypted container](../adr/0016-one-use-encrypted-checkpoints.md)
+   to the Flash v2 broker. The [frozen fixture](../../tests/contract/snapshot-format/encrypted-v1.json)
+   and [interruption tests](../../tests/chaos/snapshot-commit/interruption.rs)
+   passed in both debug and release builds on the M3 alongside the other
+   snapshot tests (52 total per build). The authenticated KVM test stopped
+   both runners and the broker, checked the sealed files and then restored
+   the counter, workspace and signing revocation. Both identity values
+   changed. Separate attempts with an altered receipt, memory object,
+   filesystem object or live file failed and left no lineage after deletion.
+   See [the measurement report](../benchmarks/snapshot-restore.md)
+   for cache, transfer, publication and consumption costs.
 3. **Regressions** include `just test-mac`, `just security`, clean
    `just release-check`, schema compatibility and [Linux CI](ci.md).
    Preserve the Linux process tests, AppArmor, namespace and cgroup checks,
@@ -102,3 +113,25 @@ planned. No portable recovery or production key provider exists.
 
 Persistent control metadata, general Linux workloads, production isolation,
 release approval, license selection and repository enforcement remain open.
+
+## Milestone 6 handoff
+
+**Package 24 is next. No database implementation has started.** The control
+process still owns an [in-memory resource map and outbox](../../crates/orion-application/src/lib.rs).
+Review [idempotency](../../crates/orion-application/src/idempotency.rs),
+[reconciliation](../../crates/orion-application/src/reconcile.rs),
+the [architecture](../../ARCHITECTURE.md), handbook sections 24 and 37.3,
+and the actual schema before adding persistence. Use the next available ADR
+numbers since 0014–0016 already describe snapshots.
+
+1. Introduce tenant-scoped PostgreSQL migrations in `migrations/control`
+   and transactional repositories in `crates/orion-store`. Preserve
+   optimistic versions, generations, fences and pollable operations.
+2. Test fresh installation, upgrade from the preceding schema, tenant
+   isolation, conflicts and transaction rollback in `tests/integration/postgres`.
+   Package 25 owns durable operation events, idempotency and outbox replay.
+   Never replay an uncertain checkpoint delivery as a new activation.
+3. Retain `just test-snapshot`, `just test-mac`, `just security`, clean
+   release validation and both isolated Linux jobs. The Mac API remains
+   modeled. Durable control restart and migration across hosts require
+   separate qualification.

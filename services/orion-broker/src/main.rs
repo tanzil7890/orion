@@ -1,4 +1,4 @@
-//! Host-side capability boundary. No KVM, node token, signing key or raw guest access.
+//! Host-side capability boundary. No KVM, node token, route signing key or raw guest access.
 #![forbid(unsafe_code)]
 #[cfg(not(target_os = "linux"))]
 fn main() {

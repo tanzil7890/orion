@@ -47,8 +47,8 @@ impl Calls {
             provider,
         })
     }
-    pub fn barrier(&self) -> Result<()> {
-        self.files.barrier()
+    pub fn checkpoint(&self, end: Instant) -> Result<Vec<u8>> {
+        self.files.checkpoint(end)
     }
     pub fn call(&mut self, p: &Policy, cmd: &Command, end: Instant) -> Result<String> {
         let Action::Capability {

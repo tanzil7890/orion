@@ -67,3 +67,13 @@ hibernate and resume. Both profiles support cancellation and deletion. See the
 boundaries and the [qualification decision](docs/adr/0010-flash-qualification.md)
 for the isolation and recovery model. Ordinary development still works without
 KVM. The release binary has no Flash serving mode.
+
+## Snapshot storage development
+
+Run `just test-snapshot` on macOS or Linux to test signed manifests, private
+local storage, interrupted transfers, cache fills, pins and eviction.
+Use the [offline inspector](docs/architecture/snapshot-format-v1.md)
+to verify the example envelope. The [Linux development broker](docs/adr/0016-one-use-encrypted-checkpoints.md)
+integrates these objects with one-use same-host recovery. Run
+`just benchmark-snapshot` to time verified artifact loading and decryption
+on synthetic data. The Mac command still uses in-memory rewind.

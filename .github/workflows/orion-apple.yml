@@ -2,7 +2,7 @@ name: Orion Apple Silicon
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/orion-m41-apple-silicon]
+    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas]
 permissions:
   contents: read
 jobs:
@@ -28,6 +28,7 @@ jobs:
       - name: Verify portable development path on macOS
         run: |
           cargo test --locked -p orion-domain -p orion-state-machine -p orion-application -p orion-runtime-fake -p orion-control --features orion-control/dev-fake
+          cargo test --locked -p orion-artifacts -p orion-cas -p orion-crypto -p orion-snapshot -p snapshot-inspector
           cargo build --locked -p orion-control --features dev-fake
           python3 tests/contract/http_test.py
       - name: Resolve registry identity

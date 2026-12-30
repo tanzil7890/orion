@@ -50,3 +50,16 @@ instances connect to its private socket. Each registers a verified template,
 accepts a single lease, then exits. A fresh service supplies the next spare.
 The guest SDK lives only in that service. The model, the fixture harness and
 Flash use separate service identities and protocols. See [ADR 0010](docs/adr/0010-flash-qualification.md).
+
+## Snapshot storage boundary
+
+`orion-artifacts` defines scoped streaming operations and typed descriptors.
+`orion-cas` implements local origin and cache partitions. `orion-snapshot`
+checks the signed manifest against independent capture metadata and uses
+the store interface to pin all referenced objects. The standalone inspector
+can read a manifest without loading guest bytes. The debug-only Linux
+broker opts into local checkpoint storage and the development key provider.
+The control process, node and worker never receive the vault root. Recovery
+retains its one-use fence and exposure checks. See the
+[format](docs/architecture/snapshot-format-v1.md) and
+[storage decision](docs/adr/0015-content-addressed-local-cache.md).

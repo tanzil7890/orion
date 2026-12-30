@@ -3,6 +3,7 @@
 use orion_errors::{Code, Result};
 use rustix::fs::{self, Mode, OFlags as F, ResolveFlags as R};
 use std::{
+    collections::BTreeSet,
     fs::File,
     io::{Read, Write},
     path::Path,
@@ -11,6 +12,15 @@ use std::{
 
 const MAX_FILES: usize = 32;
 const MAX_BYTES: u64 = 16 * 1024;
+const MAX_FILE_BYTES: usize = 2048;
+const MAX_NAME: usize = 96;
+const MAX_CHECKPOINT: usize = 5 + MAX_FILES * (3 + MAX_NAME) + MAX_BYTES as usize;
+const _: () = assert!(
+    MAX_CHECKPOINT <= 32 * 1024
+        && MAX_FILES <= u8::MAX as usize
+        && MAX_NAME <= u8::MAX as usize
+        && MAX_FILE_BYTES <= u16::MAX as usize
+);
 #[derive(Default)]
 pub struct Usage {
     pub operations: u64,
@@ -23,7 +33,7 @@ pub struct Mount {
     pub usage: Usage,
 }
 fn name(s: &str) -> Result<&str> {
-    if s.len() > 96
+    if s.len() > MAX_NAME
         || s.is_empty()
         || s.starts_with('.')
         || !s
@@ -121,7 +131,7 @@ impl Mount {
     pub fn read(&mut self, path: &str, max: usize, end: Instant) -> Result<String> {
         deadline(end)?;
         self.usage.operations += 1;
-        if !(1..=2048).contains(&max) {
+        if !(1..=MAX_FILE_BYTES).contains(&max) {
             return Err(Code::InvalidArgument);
         }
         let mut data = String::new();
@@ -163,7 +173,7 @@ impl Mount {
         if !self.writable {
             return Err(Code::Forbidden);
         }
-        if data.len() > 2048 {
+        if data.len() > MAX_FILE_BYTES {
             return Err(Code::PayloadTooLarge);
         }
         self.reserve(name(path)?, data.len())?;
@@ -191,6 +201,64 @@ impl Mount {
     }
     pub fn barrier(&self) -> Result<()> {
         self.root.sync_all().map_err(|_| Code::OutcomeUnknown)
+    }
+
+    /// Capture the locked private mount for comparison on same-host resume.
+    /// OFS v1 is "OFS", version 1 and file count (one byte each), then in
+    /// ASCII byte order: u8 name length, name, big-endian u16 content length,
+    /// UTF-8 content. Lengths count bytes. No paths are extracted on restore.
+    pub fn checkpoint(&self, end: Instant) -> Result<Vec<u8>> {
+        deadline(end)?;
+        let mut names = BTreeSet::new();
+        for entry in fs::Dir::read_from(&self.root).map_err(io)? {
+            deadline(end)?;
+            let entry = entry.map_err(io)?;
+            let item = entry
+                .file_name()
+                .to_str()
+                .map_err(|_| Code::InvalidArgument)?;
+            if matches!(item, "." | "..") {
+                continue;
+            }
+            if names.len() >= MAX_FILES {
+                return Err(Code::ResourceExhausted);
+            }
+            if !names.insert(name(item)?.to_owned()) {
+                return Err(Code::Conflict);
+            }
+        }
+
+        let mut output = Vec::with_capacity(MAX_CHECKPOINT);
+        output.extend_from_slice(b"OFS\x01");
+        output.push(names.len() as u8);
+        let mut total = 0;
+        for path in names {
+            deadline(end)?;
+            let file = self.file(&path)?;
+            let len = file.metadata().map_err(io)?.len();
+            if len > MAX_FILE_BYTES as u64 {
+                return Err(Code::PayloadTooLarge);
+            }
+            total += len;
+            if total > MAX_BYTES {
+                return Err(Code::ResourceExhausted);
+            }
+            file.sync_all().map_err(|_| Code::OutcomeUnknown)?;
+            deadline(end)?;
+            output.push(path.len() as u8);
+            output.extend_from_slice(path.as_bytes());
+            output.extend_from_slice(&(len as u16).to_be_bytes());
+            let start = output.len();
+            file.take(len + 1).read_to_end(&mut output).map_err(io)?;
+            if output.len() - start != len as usize {
+                return Err(Code::Conflict);
+            }
+            std::str::from_utf8(&output[start..]).map_err(|_| Code::IncompatibleTemplate)?;
+        }
+        deadline(end)?;
+        self.barrier()?;
+        deadline(end)?;
+        Ok(output)
     }
 }
 #[cfg(test)]

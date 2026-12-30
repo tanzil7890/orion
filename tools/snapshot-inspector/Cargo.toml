@@ -1,0 +1,19 @@
+[package]
+name = "snapshot-inspector"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-artifacts.workspace = true
+orion-snapshot.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
