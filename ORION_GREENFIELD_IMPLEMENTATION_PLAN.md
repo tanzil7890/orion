@@ -19,7 +19,7 @@
 | 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
-| 5 · Local CAS and durable snapshots | Package 22 verified. Package 23 in Linux qualification | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
+| 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
 | 6–15 · Persistent control plane through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -3313,25 +3313,35 @@ images between architectures.
 
 ## Milestone 5 — Local CAS and Durable Snapshot Engine
 
-**In progress.** [Package 23](docs/development/implementation-status.md#milestone-5-handoff)
-adds encrypted publication and one-use resume to the Linux broker.
-The portable format tests pass. Keep the KVM gate open until replacement
-workers and a restarted broker recover a real checkpoint.
+**Verified for same-host Linux Flash v2 development.** The
+[real KVM run](https://github.com/tanzil7890/orion/actions/runs/52710757756/job/163132113740)
+recovered a guest after replacement of both runners and the broker.
+Recovery still requires the original control process, boot, host key and
+locked workspace. See the [handoff](docs/development/implementation-status.md#milestone-5-handoff)
+and [restore measurements](docs/benchmarks/snapshot-restore.md).
 
 - [x] Steps 1–4. Canonical signed v1 metadata, typed descriptors, scoped
   store interface, local origin and cache, streaming checks and atomic admission.
+- [x] Steps 5–6. Development key provider, interface for an external key
+  service and authenticated encryption of memory and workspace objects.
+- [x] Steps 7–9. Quiescent capture on the synchronous broker session,
+  atomic publication and authenticated one-use recovery. Interrupted
+  uploads, wrong tenants and altered data are rejected.
 - [x] Step 10 for local storage. Strong reader pins, collection with a
   caller-supplied mark set, pressure eviction and crash recovery.
 - [x] Step 11. [Offline inspector](docs/architecture/snapshot-format-v1.md#reproduce-the-contract)
   authenticates the manifest before displaying a bounded summary.
-- [x] Step 13. Invalid signatures, every truncated prefix and single-byte
-  mutations of the fixture, oversized fields and incompatible profiles.
 - [x] Step 12. Frozen signed metadata and encrypted v1 synthetic objects
   exercise compatibility without regenerating the data on read.
-- [ ] Steps 5–9 and 14. Complete package 23 and qualify the full recovery
-  path, durable retention, clone reseeding and separate restore benchmarks.
-  Reuse the verified Flash image adapter and authenticated broker envelope.
-  Keep one-use restore and secret exposure checks intact.
+- [x] Step 13. Invalid signatures, every truncated prefix and single-byte
+  mutations of the fixture, oversized fields and incompatible profiles.
+- [x] Step 14. Clones of the clean template have independent identities.
+  Both guest identity values change on restore. The original counter
+  and files remain intact.
+
+Collection remains a library operation. Separate maintenance services,
+production key infrastructure, tenant checkpoint cloning, migration and
+control-plane restart recovery remain out of scope. Mac snapshots stay process-local.
 
 ### Goal
 
@@ -4374,7 +4384,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 21a. **Native Apple Silicon development host** — [local CLI, build and refusal checks](docs/compatibility/flash-apple.md).
 - [x] 21b. **Physical Mac acceptance** — [real M3 VM lifetimes and measurements](docs/benchmarks/flash-apple.md).
 - [x] 22. **Snapshot manifest and local CAS** — [signed metadata, corrupt input, pin and eviction tests](docs/architecture/snapshot-format-v1.md).
-- [ ] 23. **Encrypted snapshot round trip** — development KMS adapter.
+- [x] 23. **Encrypted snapshot round trip** — [development key provider and broker recovery](docs/adr/0016-one-use-encrypted-checkpoints.md).
 - [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
 - [ ] 25. **Transactional operation/outbox** — crash/replay tests.
 - [ ] 26. **Single-region scheduler and reservations** — concurrency tests.
@@ -4981,7 +4991,8 @@ not mark a production gate as passed.
 - [x] Milestone 4.1 development host. Pinned ARM64 image, signed Mac host, portable API tests, refusal without virtualization and shared Linux VM checks.
 - [x] Milestone 4.1 acceptance. [Physical Apple M3 results](docs/benchmarks/flash-apple.md) and [reproduction instructions](docs/compatibility/flash-apple.md).
 - [x] Milestone 5 package 22. Signed checkpoint metadata, scoped local object storage and verified cache fills. Run `just test-snapshot`.
-- [ ] Next, [package 23 in Milestone 5](docs/development/implementation-status.md#milestone-5-handoff). Qualify encrypted checkpoint publication and restore on a supported backend.
+- [x] Milestone 5 package 23. [Encrypted publication and one-use recovery](docs/development/implementation-status.md#milestone-5-handoff) on same-host Linux Flash v2.
+- [ ] Next, [package 24 in Milestone 6](docs/development/implementation-status.md#milestone-6-handoff). Add tenant-scoped PostgreSQL migrations and transactional repositories.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

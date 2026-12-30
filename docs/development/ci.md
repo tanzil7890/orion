@@ -22,13 +22,14 @@ across the two filenames, including Milestone 5.
 `just test-snapshot` runs the signed manifest, local storage, corruption,
 concurrency, cache integration and inspector suites on macOS and Linux.
 Linux additionally checks the image budget against the Flash transport.
-The ordinary workspace gate includes these tests. Performance fixtures
-run separately with the [manual benchmark recipes](../benchmarks/snapshot-restore.md).
+The workspace gate and hosted Mac run the portable suite without a VM
+or external key service. The three manual performance tests run separately
+with the [benchmark recipes](../benchmarks/snapshot-restore.md).
 The Linux API job verifies private object modes and digests after stopping
 both runners and the broker, then checks recovery and rejection of altered
 receipts, encrypted memory, filesystem objects and live workspace data.
-It publishes timing fields without guest contents or keys. The Apple workflow
-runs them on the hosted Mac as well. No VM or KMS is needed for this suite.
+It publishes timing fields without guest contents or keys. This qualification
+requires an actual Linux KVM host.
 
 ## Work branch checks
 

@@ -1,4 +1,6 @@
-# Encrypted checkpoint loading on the Apple M3
+# Encrypted checkpoint measurements
+
+## Apple M3 test environment
 
 On December 30, 2026 UTC the development machine ran macOS 26.5.2
 (25F84), native ARM64 on an eight-core Apple M3 with 24 GiB of memory.
@@ -94,3 +96,35 @@ every integrity check, sync operation, resource limit and deadline.
 | Original, consume | 31 | 223.113 | 231.974 | 228.477 | 257.587 | 290.235 | 290.235 |
 | Optimized hashing, commit | 31 | 55.171 | 62.592 | 61.182 | 73.435 | 96.168 | 96.168 |
 | Optimized hashing, consume | 31 | 22.559 | 24.532 | 24.500 | 28.429 | 29.062 | 29.062 |
+
+## Linux KVM broker
+
+The [December 30 qualification at 9c883af](https://github.com/tanzil7890/orion/actions/runs/52710757756/job/163132113740)
+ran on an Intel Xeon 6975P-C, Linux 7.0.0-1021-aws x86-64, hosted
+Ubuntu image 20261214.36.1. The authenticated API used a development
+broker and the pinned release guest. With both runners and the broker
+stopped, the first sealed memory object measured 1,566,085 bytes.
+
+All six hibernations in the conformance test completed successfully.
+The following monotonic broker timings are in **microseconds**.
+For these six observations the median averages the two middle values.
+
+| Stage | n | Min | Median | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Check context, sync workspace and acknowledge capture | 6 | 277 | 290.5 | 342 |
+| Wait for the serialized image and receive it | 6 | 3,172 | 3,328.5 | 3,845 |
+| Seal and durably publish | 6 | 6,493 | 6,655 | 7,342 |
+
+The one successful resume took 6,968 µs from the start of broker handling
+through delivery of the authenticated image to the worker. This includes
+workspace checks and consuming the receipt. Worker initialization,
+reseeding and the next guest call occur outside that timer. The API test
+verified the recovered counter, both new identity values, a fresh Wasm
+call, the original file and retained revocation. All four tamper cases
+failed closed. These sample counts cannot establish tail latency.
+
+A separate performance run passed all 21,000 create, execute, rewind,
+reseed and terminate cycles and the existing latency limits. At each of
+the three batch boundaries the process had five open descriptors and
+13,016 KiB RSS. Those cycles exercise resident guest state. They do
+not measure 21,000 durable restores.

@@ -1,5 +1,7 @@
 # 0015 — Separate local object retention from cache eviction
 
+The [package 23 broker](0016-one-use-encrypted-checkpoints.md) uses the private origin with a separate publication transaction. Disposable cache eviction remains independent.
+
 Accepted for owner-controlled local filesystems on Linux and macOS.
 
 An interrupted transfer must leave no partially published object. Evicting

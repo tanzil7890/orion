@@ -1,5 +1,7 @@
 # 0014 — Authenticate checkpoint metadata before fetching payloads
 
+The original decision below covers package 22. [ADR 0016](0016-one-use-encrypted-checkpoints.md) adds authenticated release to the qualified Linux broker.
+
 Accepted for the Milestone 5 development format.
 
 The existing Flash v2 broker checks a locally sealed image against its lease.
