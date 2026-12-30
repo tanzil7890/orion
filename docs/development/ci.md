@@ -29,7 +29,7 @@ offline and checks a pinned ELF digest before launching the guest. The v2 qualif
 uses a signed policy and ephemeral keys, performs a public HTTPS GET against
 example.com, tests guest state across process replacement and verifies
 cleanup. See [the capability guide](../security/capability-model.md).
-Only the standard repository checks run for pull requests. Keep privileged
+Pull requests run repository checks and API comparison. Keep privileged
 tests on newly provisioned, trusted GitHub-hosted VMs.
 
 ## Apple Silicon development checks
@@ -40,7 +40,27 @@ and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without
 it, the job requires the signed binary to refuse execution with exit 3.
-A passing refusal still leaves the physical acceptance step open. Record
-the [physical verification output](../compatibility/flash-apple.md) against
-the reviewed code before closing the milestone. Never route pull requests
-to a personal self-hosted machine.
+On hardware it also checks the public Wasm launcher and runs a three-VM
+benchmark smoke test. `just check` includes the portable setup, parser,
+deadline and cross-target dependency tests. A hosted refusal alone cannot
+demonstrate a guest boot. Keep the [physical evidence](../benchmarks/flash-apple.md)
+separate and repeat [the Mac instructions](../compatibility/flash-apple.md)
+for changes to this path. Never route pull requests to a personal self-hosted
+machine.
+
+## Check a merge
+
+Repository checks and the Apple workflow run on a push to main. Compare
+the API against the PR base before merging. For the additional Linux
+qualification on a trusted merged revision, run
+
+```bash
+gh workflow run orion-isolation.yml --ref main
+gh run list --branch main --commit "$(git rev-parse origin/main)"
+```
+
+Confirm each run's head SHA and inspect the job steps. Both isolated jobs
+must run on disposable GitHub hosts. Check the enforced Linux controls,
+KVM boot and refusal, authenticated API and broker recovery, the 21,000
+lifecycles, regression thresholds and subsequent development smoke test.
+An ordinary green repository build alone does not cover those jobs.

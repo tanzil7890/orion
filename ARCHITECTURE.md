@@ -21,6 +21,12 @@ build reports a version and cannot start a server. There is no public service.
 | Orion Light | Disabled pending explicit template qualification |
 | Orion Explore | Disabled pending full Linux isolation tests |
 
+The [Apple Silicon developer command](docs/compatibility/flash-apple.md)
+runs outside the HTTP process. One ad hoc signed ARM64 worker owns the
+hardware VM, an embedded guest and process-local snapshots. Wasm runs in
+the guest. The worker has no service credentials, broker or persistence
+interface. The Mac HTTP command uses the development model.
+
 See the [decisions](docs/adr/), [API](docs/development/local-api.md)
 and [status](docs/development/implementation-status.md).
 

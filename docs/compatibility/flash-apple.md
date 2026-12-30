@@ -9,21 +9,38 @@ defines the limits of this local mode.
 
 ## 1. Check the Mac
 
-Install current Xcode developer tools, a native Python 3.11 or newer and
-[rustup](https://rustup.rs/). Use a native shell outside Docker or another VM.
-Run these from the Orion checkout.
+Use a native shell outside Docker or another VM. Install Xcode developer
+tools with `xcode-select --install` if needed. With native Homebrew,
+`/opt/homebrew/bin/brew install python` supplies Python 3.11 or newer.
+Alternatively use the ARM64-capable [Python installer](https://www.python.org/downloads/macos/).
+Install [rustup](https://rustup.rs/) if missing. Keep existing installations
+when they meet the checks. From a trusted Orion checkout run
 
 ```bash
 uname -m
 /usr/sbin/sysctl -n kern.hv_support
 xcrun --sdk macosx --show-sdk-path
 python3 -c 'import platform, tomllib; print(platform.machine())'
-rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-none
-rustc +1.95.0 -vV
+python3 tools/mac.py setup
+export PATH="$PWD/.orion/bin:$PATH"
+just setup-mac
+just doctor-mac
 ```
 
 Expect `arm64`, `1`, a valid SDK path, `arm64` and compiler host
-`aarch64-apple-darwin`. If the SDK is missing, use `xcode-select --install`.
+`aarch64-apple-darwin`. Repeat the PATH export in new shells if using
+checkout-local tools. Setup checks versions first. It installs missing
+ARM64 just 1.40.0, Buf 1.50.0, cargo-deny 0.22.3 and Gitleaks 8.24.3 from
+their official releases under `.orion/bin`, checking each SHA-256 before
+installation. It never replaces an existing binary there. Review any
+conflicting path. No shell startup files or global Rust default change.
+The equivalent pinned toolchain commands are
+
+```bash
+rustup toolchain install 1.93.1 --profile minimal --component rustfmt --component clippy
+rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-none
+```
+
 If the architecture is wrong, reopen a native Terminal and use ARM64 Python
 and rustup. A missing virtualization flag blocks execution. Do not use sudo,
 change system protections or grant another executable the entitlement.
@@ -59,8 +76,8 @@ A successful hardware run must do all of the following.
    The same addition module must return −41 from `run(-41, 0)`.
 4. Print `PASS native Apple Silicon Flash VM` and the checked-out Git revision.
    Record the revision, macOS version, ARM64 digest, timing line and both results
-   from a clean checkout. A compiler pass or a missing-hardware refusal leaves
-   the physical VM check open.
+   from a clean checkout. A compiler pass or a missing-hardware refusal
+   cannot establish VM execution. See the [physical M3 run](../benchmarks/flash-apple.md).
 
 Each worker has a 30-second wall limit and core files disabled. The timed
 boot includes seeding. Snapshot and restore with refresh are single samples in
@@ -111,6 +128,24 @@ The Mac command stays separate from the HTTP service and its authenticated
 Linux worker. It cannot import or export snapshots. No shared worker, public
 listener, privileged daemon, persistent key or release feature is installed.
 
+Run `just test-mac` on a physical Mac. This includes `just check`,
+`just production-check`, the two-lifetime verifier and the public module
+tests. Run `just security` with network access and `just release-check`
+from a clean checkout. On a Mac without virtualization use the portable
+checks and `just flash-mac-build`. For an HTTP model only, see
+[`just dev-mac`](../development/local-development.md).
+
+## 5. Measure repeat execution
+
+Run `just benchmark-mac` for 300 sequential VM lifetimes or
+`just benchmark-mac 1000` to reproduce the [M3 report](../benchmarks/flash-apple.md).
+The allowed range is 1–1,000. The command verifies and signs once per
+batch and retains a fresh process per VM. Every sample checks counter
+rewind, identity refresh, fuel and 100 warm results. Failures stop the
+batch. Build and signing times appear in milliseconds before the worker
+statistics in nanoseconds, bytes and percent. Keep the full output,
+including revision and image digest.
+
 ## Troubleshooting and cleanup
 
 Compiler output lives under `target/flash-apple/{guest,host}` in the
@@ -121,3 +156,11 @@ check the selected SDK and run the build from a writable local checkout.
 A second session needs its own worktree. After exiting, the generated
 `target/flash-apple` directory and example Wasm file can be discarded without
 affecting Linux state. The default development server remains unchanged.
+
+If Python has no configured TLS roots, the launcher uses the macOS
+`/etc/ssl/cert.pem` bundle. Check `python3 -c 'import ssl; print(ssl.get_default_verify_paths())'`
+and any explicit `SSL_CERT_FILE` or `SSL_CERT_DIR` settings on certificate
+failure. Keep verification enabled. If the public GitHub API is rate limited,
+run `gh api /repositories/883829350 > target/orion-source.json` after creating
+`target/`, then `ORION_SOURCE_RECORD="$PWD/target/orion-source.json" just flash-mac`.
+Only public repository metadata goes into this file.

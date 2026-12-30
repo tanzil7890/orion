@@ -18,7 +18,7 @@
 | 2 · Linux node and runner | Complete for the development fixture | [20 isolated activations, enforced limits, fault injection and restart recovery](https://github.com/tanzil7890/orion/actions/runs/52266108869/job/161631422679) |
 | 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
-| 4.1 · Apple Silicon | Developer host implemented. Physical VM verification pending | [Native build, signing and refusal](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684805) · [Mac instructions](docs/compatibility/flash-apple.md) |
+| 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5–15 · Artifact store through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -2725,7 +2725,10 @@ At least three KVM nodes, real PostgreSQL HA configuration or representative man
 ### Mode D — native Apple Silicon Flash development
 
 Use the [Mac instructions](docs/compatibility/flash-apple.md) with a physical
-Apple Silicon Mac, ARM64 Python 3.11+, Xcode tools and rustup. Run
+Apple Silicon Mac, ARM64 Python 3.11+, Xcode tools and rustup. Start with
+`just setup-mac` and `just doctor-mac`. Use `just test-mac` for the full local
+suite and `just benchmark-mac` for real VM measurements. The separate
+`just dev-mac` command starts the modeled API from Mode A. Use
 `just flash-mac-build` to verify the pinned image and sign the host,
 `just flash-mac` for hardware acceptance and `just flash-mac-run PATH ARG`
 for a local Wasm fixture. The local command uses one disposable host process
@@ -3282,18 +3285,19 @@ docs/adr/0012-secret-exposure-and-checkpoint-eligibility.md
 
 ## Milestone 4.1 — Native Apple Silicon Flash development
 
-**Implemented for local development. The physical VM gate remains open.**
+**Complete for local development on the tested Apple M3.**
 Use the [Mac guide](docs/compatibility/flash-apple.md) and
 [ADR 0013](docs/adr/0013-native-apple-development.md). The Linux service and
 the local command use the same guest source, bounded module ABI and pinned
 SDK. The local host has no API listener, broker grants or durable snapshot
 interface. It does not enable an additional production backend.
 
-- [x] Build the ARM64 guest and a separate native host. Verify the original archives, guest and host locks, ELF entry point, data relocations and image digests. [Audit both target graphs](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684473).
-- [x] Exercise the portable API on macOS. Reproduce the guest in two paths, sign only the ARM64 developer executable, verify its sole entitlement and [require refusal without virtualization](https://github.com/tanzil7890/orion/actions/runs/52656673161/job/162954684805).
+- [x] Build the ARM64 guest and a separate native host. Verify the original archives, guest and host locks, ELF entry point, data relocations and image digests. [Audit both target graphs](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081492).
+- [x] Exercise the portable API on macOS. Reproduce the guest in two paths, sign only the ARM64 developer executable, verify its sole entitlement and [require refusal without virtualization](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081727).
 - [x] Provide `just flash-mac-build`, `just flash-mac` and `just flash-mac-run` with bounded module input, a clean worker environment, a timeout and separate timing samples.
-- [x] Run shared counter, rewind, identity refresh, fuel and Wasm assertions on [real Linux KVM](https://github.com/tanzil7890/orion/actions/runs/52656070412/job/162952701007). Retain the [workspace checks](https://github.com/tanzil7890/orion/actions/runs/52656673179), Linux service isolation, broker tests and performance thresholds.
-- [ ] Before merge, use a clean checkout on a physical Apple Silicon Mac with `kern.hv_support=1`. Run `just flash-mac`. Record the checked revision, macOS version, ARM64 digest, restored counter, fresh identity, Wasm results 42 and −41, timings and final native pass.
+- [x] Run shared counter, rewind, identity refresh, fuel and Wasm assertions on [real Linux KVM](https://github.com/tanzil7890/orion/actions/runs/52682615004/job/163040081516). Retain the [workspace checks](https://github.com/tanzil7890/orion/actions/runs/52682620244), Linux service isolation, broker tests and performance thresholds.
+- [x] [Verify two VM lifetimes and record timings](docs/benchmarks/flash-apple.md) on a physical M3 with macOS 26.5.2 and `kern.hv_support=1`. At `31c71b7`, both clean builds matched the ARM64 pin. The counter rewound from 2 to 1, both identity samples changed, 100 warm additions returned 42 and the fresh process returned −41.
+- [x] Exercise custom modules and failure cases through the local launcher. Measure 1,000 disposable workers and 100,000 warm calls separately from Linux qualification.
 
 A hosted ARM Mac reported `kern.hv_support=0`. Its refusal verifies the
 negative path. It cannot establish successful guest execution. The first
@@ -3333,8 +3337,8 @@ tests/security/snapshot-parser/
 tests/chaos/snapshot-commit/
 docs/architecture/snapshot-format-v1.md
 docs/operations/snapshot-corruption.md
-docs/adr/0012-versioned-signed-snapshots.md
-docs/adr/0013-content-addressed-local-cache.md
+docs/adr/0014-versioned-signed-snapshots.md
+docs/adr/0015-content-addressed-local-cache.md
 ```
 
 ### Steps
@@ -4352,7 +4356,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 20. **Network broker allowlist** — SSRF suite.
 - [x] 21. **Secret broker development provider** — snapshot blocking tests.
 - [x] 21a. **Native Apple Silicon development host** — [local CLI, build and refusal checks](docs/compatibility/flash-apple.md).
-- [ ] 21b. **Physical Mac acceptance** — two real Flash VM lifetimes and timing evidence on the reviewed revision.
+- [x] 21b. **Physical Mac acceptance** — [real M3 VM lifetimes and measurements](docs/benchmarks/flash-apple.md).
 - [ ] 22. **Snapshot manifest and local CAS** — corruption tests.
 - [ ] 23. **Encrypted snapshot round trip** — development KMS adapter.
 - [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
@@ -4959,8 +4963,8 @@ not mark a production gate as passed.
 - [x] Packages 17–21. Signed policy enforcement, private files, restricted HTTPS, typed tools, development secrets and persistent exposure barriers.
 - [x] Opt-in Flash v2. Metered Wasm and authenticated same-host VM recovery across worker and broker replacement.
 - [x] Milestone 4.1 development host. Pinned ARM64 image, signed Mac host, portable API tests, refusal without virtualization and shared Linux VM checks.
-- [ ] Milestone 4.1 acceptance. Attach a successful physical Apple Silicon run before merge. See the [Mac instructions](docs/compatibility/flash-apple.md).
-- [ ] After physical verification, continue with package 22 in Milestone 5. Add the snapshot manifest and local content-addressed store with pinning, corruption and eviction tests.
+- [x] Milestone 4.1 acceptance. [Physical Apple M3 results](docs/benchmarks/flash-apple.md) and [reproduction instructions](docs/compatibility/flash-apple.md).
+- [ ] Next, start [package 22 in Milestone 5](docs/development/implementation-status.md#milestone-5-handoff). Add the snapshot manifest and local content-addressed store with pinning, corruption and eviction tests.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

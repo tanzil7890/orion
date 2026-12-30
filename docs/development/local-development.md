@@ -15,7 +15,28 @@ runs formatting, lint, all development features, tests, docs and drift checks.
 for the separate network-dependent security gate. On Linux the additional
 process tests use nonprivileged development hosts.
 
-On Apple Silicon, follow the [native Flash instructions](../compatibility/flash-apple.md)
-for the isolated Rust 1.95.0 toolchain and ARM64 VM command. The ordinary
-workspace keeps its pinned version. Run `just test-contract` for the portable
-API model and leave the complete Linux qualification to CI.
+## Apple Silicon
+
+Follow the [Mac guide](../compatibility/flash-apple.md) for native Python,
+Xcode and rustup. From a trusted checkout, `python3 tools/mac.py setup` works
+without just. Run `export PATH="$PWD/.orion/bin:$PATH"` in this shell to
+select the checkout's tools. Run `just setup-mac` to recheck and bootstrap.
+The workspace keeps Rust 1.93.1. Flash uses 1.95.0 and a separate target tree.
+The Linux network broker's libcurl and OpenSSL dependencies stay on Linux.
+
+| Command | Purpose |
+| --- | --- |
+| `just doctor-mac` | Check native tools and hardware availability without installing anything |
+| `just dev-mac` | Run the in-memory HTTP model on loopback until Ctrl+C |
+| `just test-contract` | Exercise short-lived authenticated model servers |
+| `just flash-mac-build` | Validate the image and test, build and sign the host |
+| `just flash-mac` | Run two real VM lifetimes with in-memory rewind |
+| `just flash-mac-run target/double.wasm 21` | Run the guide's example in a fresh VM |
+| `just test-mac` | Run the workspace checks, production exclusion, hardware verification and custom module cases |
+| `just benchmark-mac` | Measure 300 fresh processes, each with 100 warm Wasm calls |
+
+The model defaults to `127.0.0.1:8080` and generates a private token when
+none is set. Check readiness with `curl -fsS http://127.0.0.1:8080/health/ready`.
+For authenticated clients use the exports in the [local API guide](local-api.md)
+before starting the server. The model forgets all data on exit. Linux
+qualification runs separately in [CI](ci.md).

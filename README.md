@@ -29,17 +29,23 @@ client example. The model cannot execute user code and loses state on exit.
 
 ## Apple Silicon development
 
-On a physical ARM64 Mac, follow the [Flash setup guide](docs/compatibility/flash-apple.md).
-With native Python 3.11+, rustup and Xcode tools available, run
+On a physical Apple Silicon Mac with Xcode tools, native Python 3.11+ and
+rustup, start in a trusted checkout. The [Mac guide](docs/compatibility/flash-apple.md)
+includes prerequisites and a small Wasm example.
 
 ```bash
-rustup toolchain install 1.95.0 --profile minimal --target aarch64-unknown-none
+python3 tools/mac.py setup
+export PATH="$PWD/.orion/bin:$PATH"
+just setup-mac
+just doctor-mac
 just flash-mac
 ```
 
-The local command checks a signed host, guest state, snapshot rewind and Wasm
-execution. Use `just flash-mac-run target/double.wasm 21` with the example
-module in the guide. Keep Linux CI for the API, brokers and kernel isolation.
+Use `just flash-mac-run target/double.wasm 21` after creating the example.
+`just test-mac` runs workspace and physical guest tests. `just benchmark-mac`
+measures disposable VMs. See the [M3 measurements](docs/benchmarks/flash-apple.md).
+`just dev-mac` starts a separate modeled loopback API. Stop it with Ctrl+C.
+Linux CI covers the authenticated Flash service, brokers and kernel isolation.
 
 ## Linux runner development
 
