@@ -62,7 +62,7 @@ orion-runtime-api = { version = "=0.1.0-dev", path = "crates/orion-runtime-api" 
 orion-runtime-fake = { version = "=0.1.0-dev", path = "crates/orion-runtime-fake" }
 orion-testkit = { version = "=0.1.0-dev", path = "crates/orion-testkit" }
 orion-api-types = { version = "=0.1.0-dev", path = "crates/orion-api-types" }
-sha2 = "0.10"
+sha2 = "0.11"
 axum = "0.8"
 tokio = { version = "1", features = ["macros","rt-multi-thread","time","signal","net","sync"] }
 subtle = "2"
