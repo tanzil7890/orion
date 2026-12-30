@@ -20,7 +20,7 @@
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
-| 6 · Persistent control plane | Package 24 verified for the PostgreSQL adapter | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
+| 6 · Persistent control plane | Packages 24–25 verified for the PostgreSQL adapter | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
 | 7–15 · Regional edge through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -3408,7 +3408,10 @@ is verified separately from the in-memory API. Run `just test-postgres`.
   role restrictions, row policies and connection reuse.
 - [x] Package 24 fault checks. Concurrent writers, failed migrations,
   rollback on a second write, lost sessions and stale observations.
-- [ ] Package 25. Durable idempotency, operation event history, outbox and replay.
+- [x] Package 25, steps 3–5. [Durable retries, operation journal and transactional outbox](docs/adr/0018-transactional-outbox.md).
+- [x] Steps 12–13 for the new repository methods. Scoped reads and writes,
+  conflicting retries, rollback at commit, process exit after two different
+  commits, duplicate delivery, expired claims and stale reconciliation.
 - [ ] Scheduling, leases, reconciliation, HTTP persistence and restart qualification.
 
 ### Goal
@@ -4400,7 +4403,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 22. **Snapshot manifest and local CAS** — [signed metadata, corrupt input, pin and eviction tests](docs/architecture/snapshot-format-v1.md).
 - [x] 23. **Encrypted snapshot round trip** — [development key provider and broker recovery](docs/adr/0016-one-use-encrypted-checkpoints.md).
 - [x] 24. **PostgreSQL schema and repositories** — [tenant, transaction and migration tests](docs/architecture/control-plane.md).
-- [ ] 25. **Transactional operation/outbox** — crash/replay tests.
+- [x] 25. **Transactional operation/outbox** — [process exit and replay tests](tests/chaos/control-restart/replay.rs).
 - [ ] 26. **Single-region scheduler and reservations** — concurrency tests.
 - [ ] 27. **Node registration and activation reconciliation**.
 - [ ] 28. **Regional edge and route tokens**.
@@ -5010,7 +5013,8 @@ not mark a production gate as passed.
 - [x] Milestone 5 package 22. Signed checkpoint metadata, scoped local object storage and verified cache fills. Run `just test-snapshot`.
 - [x] Milestone 5 package 23. [Encrypted publication and one-use recovery](docs/development/implementation-status.md#milestone-5-handoff) on same-host Linux Flash v2.
 - [x] Milestone 6 package 24. [PostgreSQL schema and scoped repositories](docs/adr/0017-postgres-metadata-authority.md). Run `just test-postgres`.
-- [ ] Next, [package 25 in Milestone 6](docs/development/implementation-status.md#milestone-6-handoff). Commit idempotency, operation events and outbox delivery together.
+- [x] Milestone 6 package 25. [Retry contracts](tests/contract/idempotency/postgres.rs) and [deduplicated local delivery](tests/integration/postgres/delivery.rs). Run `just test-postgres`.
+- [ ] Next, [package 26 in Milestone 6](docs/development/implementation-status.md#milestone-6-handoff). Add single-region placement, concurrent reservations and fenced leases.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

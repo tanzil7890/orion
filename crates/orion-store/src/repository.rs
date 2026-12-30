@@ -41,7 +41,7 @@ const UPDATE_OPERATION: &str = "UPDATE orion.sandbox_operations
     SET state=$4,error_code=$5,updated_at='epoch'::timestamptz+$6::bigint*interval '1 millisecond'
     WHERE tenant_id=$1 AND project_id=$2 AND id=$3 AND state=$7 AND generation=$8 AND fencing_token=$9";
 
-fn counter(n: u64) -> Result<i64> {
+pub(crate) fn counter(n: u64) -> Result<i64> {
     n.try_into().map_err(|_| Code::ResourceExhausted)
 }
 fn millis(n: u64) -> Result<i64> {
@@ -56,8 +56,8 @@ fn millis(n: u64) -> Result<i64> {
 pub struct Repository<'a> {
     pub(crate) tx: Transaction<'a>,
     pub(crate) failure: Option<Code>,
-    tenant: Uuid,
-    project: Uuid,
+    pub(crate) tenant: Uuid,
+    pub(crate) project: Uuid,
 }
 
 impl<'a> Repository<'a> {
@@ -71,7 +71,7 @@ impl<'a> Repository<'a> {
     }
     // A caller catching a failed multi-statement mutation cannot accidentally
     // commit an earlier part of that mutation.
-    fn change<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    pub(crate) fn change<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         if let Some(code) = self.failure {
             return Err(code);
         }
@@ -102,6 +102,10 @@ impl<'a> Repository<'a> {
         models::operation(&self.row(&format!("{OPERATION_COLUMNS} AND id=$3"), uuid(id)?, false)?)
     }
 
+    fn lock_operation(&mut self, id: OperationId) -> Result<Row> {
+        self.row(&format!("{OPERATION_COLUMNS} AND id=$3"), uuid(id)?, true)
+    }
+
     /// Persist an already admitted template and return the pollable operation.
     /// The digest comes from the trusted resolver, never from a template label.
     pub fn create(
@@ -110,11 +114,12 @@ impl<'a> Repository<'a> {
         template_digest: [u8; 32],
         now: u64,
     ) -> Result<Operation> {
-        self.change(|repo| repo.insert(spec, template_digest, now))
+        self.change(|repo| repo.insert(OperationId::generate(), spec, template_digest, now))
     }
 
-    fn insert(
+    pub(crate) fn insert(
         &mut self,
+        operation: OperationId,
         spec: &SandboxSpec,
         template_digest: [u8; 32],
         now: u64,
@@ -142,16 +147,11 @@ impl<'a> Repository<'a> {
         if inserted != 1 {
             return Err(Code::Internal);
         }
-        self.pending(&initial, Kind::Create)
+        self.pending(operation, &initial, Kind::Create)
     }
 
-    fn pending(&mut self, life: &Lifecycle, kind: Kind) -> Result<Operation> {
-        let op = Operation::pending(
-            OperationId::generate(),
-            life.metadata.id,
-            kind,
-            life.metadata.updated_at,
-        );
+    fn pending(&mut self, id: OperationId, life: &Lifecycle, kind: Kind) -> Result<Operation> {
+        let op = Operation::pending(id, life.metadata.id, kind, life.metadata.updated_at);
         let inserted = self
             .tx
             .execute(
@@ -172,11 +172,23 @@ impl<'a> Repository<'a> {
         if inserted != 1 {
             return Err(Code::Internal);
         }
+        self.record_initial(&op)?;
         Ok(op)
     }
 
     pub fn request(
         &mut self,
+        id: SandboxId,
+        kind: Kind,
+        expected: ResourceVersion,
+        now: u64,
+    ) -> Result<Operation> {
+        self.request_with_id(OperationId::generate(), id, kind, expected, now)
+    }
+
+    pub(crate) fn request_with_id(
+        &mut self,
+        operation: OperationId,
         id: SandboxId,
         kind: Kind,
         expected: ResourceVersion,
@@ -212,7 +224,7 @@ impl<'a> Repository<'a> {
                 repo.apply(&current, &row, Event::Cancel, now)?;
             }
             repo.save(&current, &next)?;
-            repo.pending(&next, kind)
+            repo.pending(operation, &next, kind)
         })
     }
 
@@ -262,12 +274,25 @@ impl<'a> Repository<'a> {
         Ok(())
     }
 
-    pub fn advance(&mut self, id: OperationId, event: Event, now: u64) -> Result<Operation> {
+    pub(crate) fn lock_current(&mut self, id: OperationId) -> Result<(Lifecycle, Row)> {
         // Lock sandbox first, including when two transactions touch both tables.
         let sandbox = self.operation(id)?.resource_id;
         let current = models::sandbox(&self.row(SANDBOX, uuid(sandbox)?, true)?)?.lifecycle;
-        let row = self.row(&format!("{OPERATION_COLUMNS} AND id=$3"), uuid(id)?, true)?;
-        self.apply(&current, &row, event, now)
+        let row = self.lock_operation(id)?;
+        Ok((current, row))
+    }
+
+    pub fn advance(&mut self, id: OperationId, event: Event, now: u64) -> Result<Operation> {
+        let (current, row) = self.lock_current(id)?;
+        self.change(|repo| repo.apply(&current, &row, event, now))
+    }
+
+    pub(crate) fn authorized(current: &Lifecycle, row: &Row, op: &Operation) -> Result<bool> {
+        Ok(op.resource_id == current.metadata.id
+            && row.try_get::<_, i64>("generation").map_err(database)?
+                == counter(current.metadata.generation.get())?
+            && row.try_get::<_, i64>("fencing_token").map_err(database)?
+                == counter(current.fence.get())?)
     }
 
     fn apply(
@@ -278,12 +303,7 @@ impl<'a> Repository<'a> {
         now: u64,
     ) -> Result<Operation> {
         let op = models::operation(row)?;
-        if op.resource_id != current.metadata.id
-            || row.try_get::<_, i64>("generation").map_err(database)?
-                != counter(current.metadata.generation.get())?
-            || row.try_get::<_, i64>("fencing_token").map_err(database)?
-                != counter(current.fence.get())?
-        {
+        if !Self::authorized(current, row, &op)? {
             return Err(Code::StaleFence);
         }
         let next = advance(&op, event, now)?;
@@ -319,6 +339,7 @@ impl<'a> Repository<'a> {
         if changed != 1 {
             return Err(Code::Conflict);
         }
+        self.record_transition(&op, &next, event)?;
         Ok(next)
     }
 }

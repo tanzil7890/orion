@@ -701,6 +701,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-eventing"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "uuid",
+]
+
+[[package]]
 name = "orion-exec"
 version = "0.1.0-dev"
 dependencies = [
@@ -851,8 +860,10 @@ dependencies = [
 name = "orion-store"
 version = "0.1.0-dev"
 dependencies = [
+ "orion-application",
  "orion-domain",
  "orion-errors",
+ "orion-eventing",
  "orion-state-machine",
  "postgres",
  "serde",

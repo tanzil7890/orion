@@ -1,5 +1,11 @@
 //! Runs only via the private socket created by tools/postgres.py.
+mod delivery;
+#[path = "../../contract/idempotency/postgres.rs"]
+mod idempotency;
 mod lifecycle;
+#[path = "../../chaos/control-restart/replay.rs"]
+mod replay;
+mod upgrade;
 use orion_domain::*;
 use orion_errors::Code;
 use orion_store::{LATEST, Pool, migrate, provision};
@@ -62,7 +68,25 @@ impl Fixture {
                 ON orion.sandboxes TO {role};
             GRANT SELECT, INSERT, UPDATE (state,error_code,updated_at)
                 ON orion.sandbox_operations TO {role};")).unwrap();
+        if version >= 3 {
+            db.grant_events();
+        }
         db
+    }
+    fn grant_events(&self) {
+        self.owner()
+            .batch_execute(&format!(
+                "
+            GRANT SELECT, INSERT ON orion.idempotency_keys TO {0};
+            GRANT SELECT, INSERT (tenant_id,project_id,operation_id,sequence,reason,state,error_code)
+                ON orion.operation_events TO {0};
+            GRANT SELECT, INSERT (tenant_id,project_id,event_id,topic,operation_id,version,superseded)
+                ON orion.inbox TO {0};
+            GRANT SELECT, INSERT (tenant_id,project_id,id,operation_id,version,topic),
+                UPDATE (token,lease_until,delivered_at) ON orion.outbox TO {0};",
+                self.name
+            ))
+            .unwrap();
     }
     fn provision(&self, scope: Scope) {
         provision(&mut self.owner(), scope).unwrap()
@@ -122,6 +146,7 @@ fn upgrade_preserves_prior_rows_and_prior_queries() {
     let id = seed(&mut owner);
     migrate(&mut owner, LATEST).unwrap();
     migrate(&mut owner, LATEST).unwrap();
+    db.grant_events();
     let second = seed(&mut owner);
     let pool = db.pool(1);
     for key in [id, second] {

@@ -20,6 +20,10 @@ server and removes the temporary cluster on exit.
    organization fails.
 2. Use a separate service role with schema usage, ledger read permission,
    and SELECT, INSERT and limited column UPDATE on sandboxes and operations.
+   Grant read and insert access to scoped request keys. Allow inserts into
+   the journal, queue and inbox only on the listed input columns. Database
+   timestamps use defaults. Only the token, deadline and delivery time
+   can change on an existing outbox row.
    See the [test grants](../../tests/integration/postgres/main.rs) and
    [startup checks](../../crates/orion-store/src/role.sql). The service
    does not own any table. Never pass a privileged client or a session
@@ -27,7 +31,9 @@ server and removes the temporary cluster on exit.
 3. Give `Pool::new` 1–32 dedicated connections on a blocking worker.
    Use `pool.transaction(scope, |repo| ...)` after authorization. The
    [repository](../../crates/orion-store/src/repository.rs) exposes
-   `create`, `get`, `operation`, `request`, `observe` and `advance`.
+   `submit`, `get`, `operation`, `history`, `observe` and `advance`.
+   The unkeyed `create` and `request` methods remain available to trusted
+   internal code. They journal and queue work but provide no retry identity.
    Return the transaction result to the caller only after commit. Use
    short transactions with no network calls to a runtime or broker.
 4. A stale intent fails its version precondition. Late observations and
@@ -46,6 +52,41 @@ returns `resource_exhausted`. Replace a disconnected pool outside a
 transaction. Locks time out after two seconds, statements after five and
 idle transactions after ten. None is a lease duration.
 
+## Retrying a mutation and dispatching events
+
+[Migration 3](../../migrations/control/0003_events.sql) adds durable
+request keys, an operation journal, the outbox and consumer inbox.
+[ADR 0018](../adr/0018-transactional-outbox.md) records the trust boundary,
+retention limits and rollback procedure.
+
+After authenticating and authorizing the principal, pass the validated
+mutation, its caller key, a resolved template digest for a create
+(`None` for a change) and the current time. The following calls assume
+a provisioned scope, an admitted spec and dedicated database connections.
+
+```rust
+let operation = pool.transaction(principal.scope, |repo| {
+    repo.submit(principal, key, &mutation, Some(template_digest), now_ms)
+})?;
+let first_page = pool.transaction(principal.scope, |repo| {
+    repo.history(operation.id, 0, 64)
+})?;
+let delivery = orion_eventing::dispatch_once(&pool, principal.scope)?;
+```
+
+For the next page, use the last sequence as the exclusive cursor.
+A retry returns the original operation's current state. A different
+body or expected version under the same key conflicts. Never invent a
+new key to recover a lost response. Resolve `outcome_unknown` by inspection.
+
+Call the dispatcher repeatedly on a blocking worker. Each call returns
+`None` when no event is claimable, including when other workers hold
+leases. A successful delivery reports `Applied`, `Duplicate` or
+`Superseded`. A failure leaves the event recoverable after the claim
+expires. The inbox holds audit references and reconciliation notifications.
+A notification may already be stale when read. Revalidate ownership
+before acting. This adapter has no VM command or background poller.
+
 ## Verification and recovery
 
 The [lifecycle tests](../../tests/integration/postgres/lifecycle.rs)
@@ -63,6 +104,7 @@ force a downgrade. If a commit outcome is unknown, inspect the durable
 record through an authorized connection. Do not redispatch uncertain work.
 
 The API still uses its [in-memory writer](../../crates/orion-application/src/lib.rs).
-Package 25 adds durable idempotency, journal and outbox semantics. Later
-packages add scheduling, ownership transfer and restart reconciliation.
+The [process exit tests](../../tests/chaos/control-restart/replay.rs)
+exercise database recovery after request commit and consumer commit.
+Full API restart, scheduling and ownership transfer remain open.
 The PostgreSQL adapter has no access to guest contents, snapshots or secrets.

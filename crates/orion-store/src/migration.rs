@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 const STEPS: &[&str] = &[
     include_str!("../../../migrations/control/0001_control.sql"),
     include_str!("../../../migrations/control/0002_placement.sql"),
+    include_str!("../../../migrations/control/0003_events.sql"),
 ];
 pub const LATEST: usize = STEPS.len();
 

@@ -1,0 +1,13 @@
+[package]
+name = "orion-eventing"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-domain.workspace = true
+orion-errors.workspace = true
+uuid.workspace = true

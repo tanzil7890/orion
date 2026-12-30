@@ -2,7 +2,7 @@
 mod idempotency;
 mod list;
 mod reconcile;
-use idempotency::Key;
+pub use idempotency::IdempotencyKey;
 pub use list::Page;
 use orion_domain::*;
 use orion_errors::{Code, Result};
@@ -50,7 +50,7 @@ pub struct Control<B> {
     resources: HashMap<(Scope, SandboxId), Sandbox>,
     order: Vec<(Scope, SandboxId)>,
     operations: HashMap<(Scope, OperationId), Vec<Operation>>,
-    keys: HashMap<Key, ([u8; 32], OperationId)>,
+    keys: HashMap<IdempotencyKey, ([u8; 32], OperationId)>,
     outbox: VecDeque<Job>,
     cursors: HashMap<uuid::Uuid, list::Cursor>,
 }
@@ -94,7 +94,7 @@ impl<B: Backend> Control<B> {
         now: u64,
     ) -> Result<Operation> {
         let scope = principal.scope;
-        let (key, hash) = Key::for_action(principal, key, &action)?;
+        let (key, hash) = IdempotencyKey::for_action(principal, key, &action)?;
         if let Some((prior, id)) = self.keys.get(&key) {
             if *prior != hash {
                 return Err(Code::IdempotencyKeyReused);

@@ -8,6 +8,8 @@ publish = false
 workspace = true
 
 [dependencies]
+orion-application.workspace = true
+orion-eventing.workspace = true
 orion-domain.workspace = true
 orion-errors.workspace = true
 orion-state-machine.workspace = true

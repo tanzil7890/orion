@@ -34,7 +34,10 @@ The launcher selects `/opt/homebrew/opt/postgresql@16/bin` on the Mac and
 the server. The cluster uses a private temporary Unix socket and peer
 authentication. Avoid running it under sudo. See the
 [store contract and failure cases](../architecture/control-plane.md).
-The loopback API retains its process-local state.
+The command runs the store and dispatcher tests, a compatibility check for
+stored request hashes and the live database suite. Two child processes
+deliberately exit after commit. A successful run verifies the replay and
+delivery results in a new process. The loopback API retains its process-local state.
 
 ## Snapshot metadata and storage
 

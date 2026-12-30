@@ -20,6 +20,7 @@ impl Pool {
                 SET lock_timeout = '2s'; SET statement_timeout = '5s';",
                 )
                 .map_err(database)?;
+            crate::migration::check(client)?;
             let ok: bool = client
                 .query_one(include_str!("role.sql"), &[])
                 .map_err(database)?
@@ -28,7 +29,6 @@ impl Pool {
             if !ok {
                 return Err(Code::Forbidden);
             }
-            crate::migration::check(client)?;
         }
         Ok(Self(clients.into_iter().map(Mutex::new).collect()))
     }
@@ -50,7 +50,13 @@ impl Pool {
                     continue;
                 }
             };
-            let mut tx = client.transaction().map_err(database)?;
+            // After a concurrent INSERT wins an idempotency key, the next
+            // statement must see its committed operation.
+            let mut tx = client
+                .build_transaction()
+                .isolation_level(postgres::IsolationLevel::ReadCommitted)
+                .start()
+                .map_err(database)?;
             tx.batch_execute(LIMITS).map_err(database)?;
             let tenant = uuid(scope.org)?;
             let project = uuid(scope.project)?;

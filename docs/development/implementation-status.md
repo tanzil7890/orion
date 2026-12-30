@@ -116,7 +116,7 @@ release approval, license selection and repository enforcement remain open.
 
 ## Milestone 6 handoff
 
-**Package 24 is verified for the PostgreSQL repository. Milestone 6 is
+**Packages 24 and 25 are verified for the PostgreSQL adapter. Milestone 6 is
 in progress.** The starting revision is [83235a2](https://github.com/tanzil7890/orion/commit/83235a269cc77b721c625c8d08a1a6547cda6ed1).
 It includes the merged snapshot and dependency changes. The SHA-2 upgrade
 initially failed generated notice checks and required a new Linux host
@@ -131,27 +131,42 @@ passed authenticated recovery, four corruption cases, cleanup and all
   persist validated metadata and pollable operations. Authorization is
   supplied by the caller. See [ADR 0017](../adr/0017-postgres-metadata-authority.md)
   and the [control metadata guide](../architecture/control-plane.md).
-- [x] On the M3, PostgreSQL 16.16 passed four store unit tests and 17
+- [x] For package 24, PostgreSQL 16.16 on the M3 passed four store unit tests and 17
   [live integration tests](../../tests/integration/postgres) with
   `just test-postgres`. The launcher also passed three Python tests.
   Initial fault tests exposed a pending operation left behind on delete,
   excessive database grants and a misclassified disconnect. Regression
   tests cover all three, rollback after a failed second write, direct row
   security, connection reuse and concurrent version conflicts.
+- [x] Package 25 extends [8688209](https://github.com/tanzil7890/orion/commit/8688209b66d4d3ebc4f63dd6fbc2019ce8c3a8c8)
+  with [durable retry keys](../../crates/orion-store/src/idempotency.rs),
+  [operation history](../../crates/orion-store/src/operations.rs) and
+  [database delivery](../../crates/orion-store/src/outbox.rs). Read
+  [ADR 0018](../adr/0018-transactional-outbox.md) before changing
+  transaction boundaries, lease deadlines or retry retention.
+- [x] On the M3, `just test-postgres` passed 10 portable checks and 36
+  live tests on PostgreSQL 16.16. The [restart tests](../../tests/chaos/control-restart/replay.rs)
+  exit after request commit and after consumer commit. A retry recovers
+  the same operation. Reclaiming an event produces one durable effect.
+  A deferred constraint failure leaves all writes rolled back. Review
+  identified a claim that could expire while waiting for a sandbox lock.
+  The [delivery tests](../../tests/integration/postgres/delivery.rs)
+  check expiry at the write, stale fences, scope, duplicate delivery,
+  cancellation and uncertain operations.
 - [ ] The [HTTP control process](../../crates/orion-application/src/lib.rs)
   still uses its in-memory writer. No database access was added to runtime
   execution. Persistent control restart and ownership transfer remain open.
 
 ### Next work package
 
-**Package 25** adds durable request keys, an operation journal and a
-transactional outbox. Read handbook sections 13 and 37.3,
-[the current retry contract](../../crates/orion-application/src/idempotency.rs)
-and [reconciliation](../../crates/orion-application/src/reconcile.rs).
-Append a migration in `migrations/control`. Extend `crates/orion-store`
-and introduce `crates/orion-eventing` with ADR 0018. Keep journal entries,
-scoped keys, domain changes and outbox records in one transaction.
-Test crash after commit, deduplication, concurrent duplicate requests,
-wrong tenants, conflicting bodies and uncertain effects without replay.
-Keep `just test-postgres`, `just test-mac`, `just test-snapshot`, security
-and release gates, and both isolated Linux jobs.
+**Package 26** adds single-region placement, reservations and fenced leases.
+Read handbook sections 13.4 and 37.3, the [placement expansion](../../migrations/control/0002_placement.sql),
+[reducer](../../crates/orion-state-machine/src) and
+[repository](../../crates/orion-store/src/repository.rs). Keep filters
+and scoring pure in `crates/orion-placement`. Append a migration and
+add `crates/orion-store/src/leases.rs`. Prove that competing reservations
+cannot exceed memory or slots, that fencing increments atomically and
+that expired authority cannot mutate resources. A delivery token grants
+no node ownership. Keep HTTP cutover and full control/node restart
+qualification separate. Retain `just test-postgres`, `just test-mac`,
+`just test-snapshot`, security and release checks and both isolated Linux jobs.

@@ -22,7 +22,7 @@ macro_rules! codec {
                 $($ty::$variant => $n,)+
             }
         }
-        fn $decode(n: i16) -> Result<$ty> {
+        pub(crate) fn $decode(n: i16) -> Result<$ty> {
             match n {
                 $($n => Ok($ty::$variant),)+
                 _ => Err(Code::Internal),
@@ -205,7 +205,7 @@ pub(crate) fn sandbox(row: &Row) -> Result<Sandbox> {
     })
 }
 
-fn read_error(state: State, text: Option<String>) -> Result<Option<Code>> {
+pub(crate) fn read_error(state: State, text: Option<String>) -> Result<Option<Code>> {
     let error = text
         .map(|s| serde_json::from_value(Value::String(s)))
         .transpose()

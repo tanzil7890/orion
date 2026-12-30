@@ -71,8 +71,9 @@ KVM. The release binary has no Flash serving mode.
 ## Control metadata development
 
 Run `just test-postgres` to test tenant-scoped transactions, migrations,
-rollback and concurrent lifecycle requests on a private PostgreSQL 16
-cluster. See [setup](docs/development/local-development.md#postgresql-16)
+concurrent lifecycle requests, durable retries and recovery after a process
+exits before responding or acknowledging delivery. Tests use a private
+PostgreSQL 16 cluster. See [setup](docs/development/local-development.md#postgresql-16)
 and the [repository contract](docs/architecture/control-plane.md).
 The development HTTP server continues to use its in-memory writer.
 

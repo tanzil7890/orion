@@ -55,7 +55,7 @@ test-snapshot:
 
 # Disposable PostgreSQL 16 cluster. No network or system database.
 test-postgres:
-    cargo test --locked -p orion-store --lib
+    cargo test --locked -p orion-store -p orion-eventing --lib --tests
     python3 tools/postgres.py
 
 test-contract:
