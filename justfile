@@ -51,7 +51,7 @@ dev-fake:
 
 # Signed metadata and local cache integration on Linux and macOS.
 test-snapshot:
-    cargo test --locked -p orion-artifacts -p orion-cas -p orion-snapshot -p snapshot-inspector
+    cargo test --locked -p orion-artifacts -p orion-cas -p orion-crypto -p orion-snapshot -p snapshot-inspector
 
 test-contract:
     cargo build --locked -q -p orion-control --features dev-fake
@@ -103,3 +103,7 @@ flash-mac-run module arg="0":
 
 benchmark-mac samples="300":
     python3 -u tests/conformance/runtime/flash/apple.py benchmark {{quote(samples)}}
+
+# Artifact load and decryption only. No VM or external network.
+benchmark-snapshot:
+    cargo test --locked --release -p orion-snapshot snapshot_restore_benchmark -- --ignored --nocapture

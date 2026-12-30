@@ -73,5 +73,7 @@ KVM. The release binary has no Flash serving mode.
 Run `just test-snapshot` on macOS or Linux to test signed manifests, private
 local storage, interrupted transfers, cache fills, pins and eviction.
 Use the [offline inspector](docs/architecture/snapshot-format-v1.md)
-to verify the example envelope. This is the storage part of Milestone 5.
-The service still uses its existing same-host recovery path.
+to verify the example envelope. The [Linux development broker](docs/adr/0016-one-use-encrypted-checkpoints.md)
+integrates these objects with one-use same-host recovery. Run
+`just benchmark-snapshot` to time verified artifact loading and decryption
+on synthetic data. The Mac command still uses in-memory rewind.

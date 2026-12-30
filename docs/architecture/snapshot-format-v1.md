@@ -1,9 +1,9 @@
 # Snapshot manifest v1
 
-Work package 22 authenticates checkpoint metadata and verifies stored bytes.
-A successful cache load returns pinned, opaque chunks. Only the existing
-[Linux Flash v2 path](../security/capability-model.md) can perform same-host
-service recovery. No snapshot in this format can be resumed by the service yet.
+The signed container represents an authenticated Flash checkpoint. The
+[Linux broker](../security/capability-model.md) owns publication, key
+release and one-use recovery. The standalone inspector and cache APIs
+have no restore authority. See [ADR 0016](../adr/0016-one-use-encrypted-checkpoints.md).
 
 ## Reproduce the contract
 
@@ -72,8 +72,8 @@ The declared framing is a 12-byte nonce, nonempty ciphertext and a 16-byte
 tag. The signed nonce must match the stored prefix. Reject repeated nonces
 or digests within the manifest. The key ID uses 1–64 ASCII letters, digits,
 underscores or hyphens. The wrapped key field represents 60 bytes in hex
-for a wrapping nonce, a 32-byte encrypted key and a tag. Authentication
-of ciphertext and key release remain work package 23.
+for a wrapping nonce, a 32-byte encrypted key and a tag. The local broker
+uses a separate wrapping key and releases plaintext only after verification.
 
 `orion_artifacts::Store` exposes scoped streaming `get` and `put`. A trusted
 store adapter must verify size and digest before returning a pinned reader.
@@ -89,3 +89,37 @@ rechecks the complete set and holds all pins through the lifetime of
 See the [integration tests](../../tests/integration/snapshot-roundtrip/cache.rs)
 and [corruption runbook](../operations/snapshot-corruption.md). This is a
 local storage contract. A cached manifest alone never means `Ready`.
+
+## Encrypted Flash profile
+
+Package 23 supports exactly one memory object, one filesystem object and
+no external volume barriers. The [frozen encrypted fixture](../../tests/contract/snapshot-format/encrypted-v1.json)
+checks decoding against public synthetic inputs. It contains no real VM.
+The verified control context supplies the scope and generation. The signed
+ready receipt supplies the snapshot ID and manifest descriptor. Verify
+its Ed25519 signature under the independently selected broker key before
+accepting that ID. The signed message is the compact JSON tuple
+`("orion.checkpoint.ready.v1", capture, manifest_descriptor)`.
+
+The same compact tuple encoding is used for AES-256-GCM associated data.
+The [encoder](../../crates/orion-snapshot/src/commit.rs) is shared with
+the [reader](../../crates/orion-snapshot/src/restore.rs).
+
+- Each chunk binds the domain `orion.checkpoint.chunk.v1`, profile, capture,
+  destination generation, media type and unframed length.
+- Key wrapping binds `orion.checkpoint.key.v1`, profile, capture, creation
+  time, algorithm, key ID, ordered memory and filesystem references and
+  volume barriers. This authenticates both completed ciphertext digests
+  and their nonce prefixes before using the data key.
+- The development provider derives the wrapping key and Ed25519 seed from
+  the 32-byte vault root with HKDF-SHA256, salt `orion.checkpoint.keys.v1`
+  and distinct info strings `wrap` and `sign`. Its key ID is `dev-v1`.
+  The provider trait accepts only the v1 wrapping layout.
+
+The filesystem plaintext starts with ASCII `OFS`, byte 1 and a one-byte
+entry count. Entries in ASCII name order contain a one-byte name length,
+name, big-endian two-byte content length and UTF-8 data. The existing
+32-file, 96-byte name, 2,048-byte per-file and 16 KiB total limits apply.
+The broker compares this snapshot with the locked workspace without
+extracting paths or overwriting any live file. The live workspace remains
+on the host and is outside the encrypted object store.

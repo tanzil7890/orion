@@ -28,7 +28,7 @@ jobs:
       - name: Verify portable development path on macOS
         run: |
           cargo test --locked -p orion-domain -p orion-state-machine -p orion-application -p orion-runtime-fake -p orion-control --features orion-control/dev-fake
-          cargo test --locked -p orion-artifacts -p orion-cas -p orion-snapshot -p snapshot-inspector
+          cargo test --locked -p orion-artifacts -p orion-cas -p orion-crypto -p orion-snapshot -p snapshot-inspector
           cargo build --locked -p orion-control --features dev-fake
           python3 tests/contract/http_test.py
       - name: Resolve registry identity

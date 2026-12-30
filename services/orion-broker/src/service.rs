@@ -5,17 +5,19 @@ use crate::{
 use orion_errors::{Code, Result};
 use orion_policy::{Issuer, Verified};
 use orion_protocol::{Channel, flash::*, monotonic_ms, read_frame, write_frame};
+use orion_snapshot::{Lineage, RestoreCheck, SafePoint};
+use ring::signature::KeyPair;
 use std::{
-    fs::{self, File},
-    io,
+    fs, io,
     os::unix::{
-        fs::PermissionsExt,
+        fs::{DirBuilderExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use zeroize::Zeroizing;
 
 const BASE: &str = "/var/lib/orion-broker";
 const SOCK: &str = "/run/orion-broker/broker.sock";
@@ -36,7 +38,7 @@ struct Broker {
 }
 struct Session {
     dir: PathBuf,
-    _lock: File,
+    owner: Lineage,
     calls: Calls,
 }
 impl Broker {
@@ -49,19 +51,20 @@ impl Broker {
             if fs::read_dir(base).map_err(unavailable)?.take(32).count() >= 32 {
                 return Err(Code::ResourceExhausted);
             }
-            fs::create_dir(&dir).map_err(unavailable)?;
-            fs::create_dir(dir.join("files")).map_err(unavailable)?;
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&dir)
+                .map_err(unavailable)?;
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(dir.join("files"))
+                .map_err(unavailable)?;
             sync(&dir)?;
             sync(base)?;
         }
-        let lock = File::open(&dir).map_err(unavailable)?;
-        lock.try_lock().map_err(|_| Code::Conflict)?;
+        let owner = Lineage::open(&dir)?;
         let calls = Calls::new(&dir, self.policy.policy(), until(cmd.expires))?;
-        Ok(Session {
-            dir,
-            _lock: lock,
-            calls,
-        })
+        Ok(Session { dir, owner, calls })
     }
     fn handle(&self, s: &mut Session, cmd: &Command, channel: &mut Channel) -> Result<Streams> {
         let mut out = Streams::default();
@@ -72,20 +75,52 @@ impl Broker {
                     .calls
                     .call(self.policy.policy(), cmd, until(cmd.deadline))?
             }
-            Action::Hibernate => {
-                orion_secret_broker::allow_copy(&s.dir)?;
-                s.calls.barrier()?;
-                reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
-                let bytes = read_image(channel).map_err(unavailable)?;
-                if monotonic_ms() >= cmd.deadline {
-                    return Err(Code::DeadlineExceeded);
+            Action::Hibernate | Action::Resume => {
+                // One signed command is in flight. All file, network, tool
+                // and secret calls finish synchronously on this same session.
+                let dir = &s.dir;
+                let end = until(cmd.deadline);
+                let context = self.vault.context(dir, cmd.lease, digest)?;
+                let workspace = s.calls.checkpoint(end)?;
+                let keys = &self.vault.keys;
+                let revalidate = || {
+                    self.policy.check(cmd, monotonic_ms())?;
+                    if self.vault.context(dir, cmd.lease, digest)? != context {
+                        return Err(Code::Forbidden);
+                    }
+                    Ok(())
+                };
+                if matches!(cmd.action, Action::Hibernate) {
+                    let point = SafePoint::acquire(context, workspace, end)?;
+                    reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
+                    let bytes = read_image(channel).map_err(unavailable)?;
+                    s.owner
+                        .commit(point, bytes, keys, keys.signer(), revalidate)?;
+                } else {
+                    let workspace = Zeroizing::new(workspace);
+                    let data = if s.owner.legacy()? {
+                        self.vault
+                            .take_legacy(&mut s.owner, cmd.lease, digest, revalidate)?
+                    } else {
+                        let check = RestoreCheck {
+                            destination: context,
+                            workspace: &workspace,
+                            keys,
+                            public_key: keys.signer().public_key().as_ref(),
+                            deadline: end,
+                        };
+                        s.owner
+                            .restore(&check, revalidate)
+                            .map_err(|err| match err {
+                                Code::NotFound | Code::InvalidArgument | Code::StaleFence => {
+                                    Code::IncompatibleTemplate
+                                }
+                                other => other,
+                            })?
+                    };
+                    reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
+                    write_image(channel, &data).map_err(unavailable)?;
                 }
-                self.vault.save(&s.dir, cmd.lease, digest, bytes)?;
-            }
-            Action::Resume => {
-                let data = self.vault.take(&s.dir, cmd.lease, digest)?;
-                reply(channel, cmd, Ok(Streams::default())).map_err(unavailable)?;
-                write_image(channel, &data).map_err(unavailable)?;
             }
             Action::Discard | Action::Terminate => {
                 fs::remove_dir_all(&s.dir).map_err(unavailable)?;
@@ -174,7 +209,7 @@ pub fn start() -> io::Result<()> {
             revision,
         )
         .map_err(denied)?,
-        vault: Vault::new(&fs::read(config.join("vault"))?).map_err(denied)?,
+        vault: Vault::new(&Zeroizing::new(fs::read(config.join("vault"))?)).map_err(denied)?,
         creation: Mutex::new(()),
         base: PathBuf::from(BASE),
     });

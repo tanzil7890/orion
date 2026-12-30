@@ -7,6 +7,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+local = ["dep:orion-crypto", "dep:orion-cas", "dep:rustix", "dep:zeroize"]
+
 [dependencies]
 orion-domain.workspace = true
 orion-errors.workspace = true
@@ -15,8 +18,15 @@ serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
 ring.workspace = true
+orion-crypto = { workspace = true, optional = true }
+orion-cas = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
+rustix.workspace = true
+zeroize.workspace = true
+orion-crypto = { workspace = true, features = ["development"] }
 orion-cas.workspace = true
 tempfile.workspace = true
 

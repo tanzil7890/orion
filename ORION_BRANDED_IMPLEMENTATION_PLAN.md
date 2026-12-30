@@ -19,7 +19,7 @@
 | 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
-| 5 · Local CAS and durable snapshots | Package 22 verified for development. Package 23 pending | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
+| 5 · Local CAS and durable snapshots | Package 22 verified. Package 23 in Linux qualification | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
 | 6–15 · Persistent control plane through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -3313,10 +3313,10 @@ images between architectures.
 
 ## Milestone 5 — Local CAS and Durable Snapshot Engine
 
-**In progress.** [Package 22](docs/development/implementation-status.md#milestone-5-handoff)
-is verified for local development with `just test-snapshot`. The signed v1
-format and local store remain separate from the existing broker. Durable
-restore through the new format is still disabled.
+**In progress.** [Package 23](docs/development/implementation-status.md#milestone-5-handoff)
+adds encrypted publication and one-use resume to the Linux broker.
+The portable format tests pass. Keep the KVM gate open until replacement
+workers and a restarted broker recover a real checkpoint.
 
 - [x] Steps 1–4. Canonical signed v1 metadata, typed descriptors, scoped
   store interface, local origin and cache, streaming checks and atomic admission.
@@ -3326,8 +3326,8 @@ restore through the new format is still disabled.
   authenticates the manifest before displaying a bounded summary.
 - [x] Step 13. Invalid signatures, every truncated prefix and single-byte
   mutations of the fixture, oversized fields and incompatible profiles.
-- [ ] Step 12 has a golden v1 metadata fixture. Encrypted VM fixtures and
-  cross-version recovery remain open.
+- [x] Step 12. Frozen signed metadata and encrypted v1 synthetic objects
+  exercise compatibility without regenerating the data on read.
 - [ ] Steps 5–9 and 14. Complete package 23 and qualify the full recovery
   path, durable retention, clone reseeding and separate restore benchmarks.
   Reuse the verified Flash image adapter and authenticated broker envelope.

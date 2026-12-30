@@ -68,7 +68,7 @@ retains the isolated service, authenticated execution and brokered recovery.
 
 ## Milestone 5 handoff
 
-**Package 22 is verified for local development. Milestone 5 remains open.**
+**Package 22 is verified. Package 23 is in Linux qualification.**
 The starting revision is [the merge of PR #8](https://github.com/tanzil7890/orion/commit/9ac52d53929b9fa73f07a74b33f0fb3eb95d3af9).
 Check `git status -sb` and `git rev-parse HEAD origin/main` after fetching.
 Read handbook sections 14, 15, Milestone 5 and 37.3 alongside
@@ -85,17 +85,12 @@ Read handbook sections 14, 15, Milestone 5 and 37.3 alongside
    Coverage includes process exit during upload, independent locks, quota
    exhaustion, corruption quarantine, rejection of writable published files,
    wrong tenant and fence, cold fill and offline cache hits. These tests use
-   synthetic opaque chunks. No VM has been restored through this format.
-2. **Package 23** builds on that contract. Reuse
-   [the image codec](../../crates/orion-runtime-flash/qualification/image.rs)
-   and [the existing envelope](../../services/orion-broker/src/store.rs).
-   Preserve the [broker checks](../../services/orion-broker/src/service.rs),
-   lease and tenant binding, one-use consumption and secret exposure barriers.
-   Add key management in `crates/orion-crypto`, quiescence, two-phase publication,
-   authorization and compatibility checks before mapping, and reseeding.
-   Prove the round trip after runner replacement. Reject wrong tenants,
-   unsupported formats and partial commits. Maintain golden fixtures and
-   separate cache-hit, miss and remote-fetch measurements.
+   synthetic opaque chunks.
+2. **Package 23** connects the [one-use encrypted container](../adr/0016-one-use-encrypted-checkpoints.md)
+   to the Flash v2 broker. The [frozen fixture](../../tests/contract/snapshot-format/encrypted-v1.json)
+   and [interruption tests](../../tests/chaos/snapshot-commit/interruption.rs)
+   run locally. Confirm recovery of an actual guest across runner and
+   broker replacement in [Linux CI](ci.md) before closing this gate.
 3. **Regressions** include `just test-mac`, `just security`, clean
    `just release-check`, schema compatibility and [Linux CI](ci.md).
    Preserve the Linux process tests, AppArmor, namespace and cgroup checks,

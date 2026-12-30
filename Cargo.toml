@@ -5,6 +5,7 @@ members = [
     "crates/orion-artifacts",
     "crates/orion-cas",
     "crates/orion-snapshot",
+    "crates/orion-crypto",
     "services/orion-broker",
     "crates/orion-exec",
     "crates/orion-secret-broker",
@@ -76,3 +77,5 @@ orion-exec = { version = "=0.1.0-dev", path = "crates/orion-exec" }
 orion-artifacts = { version = "=0.1.0-dev", path = "crates/orion-artifacts" }
 orion-cas = { version = "=0.1.0-dev", path = "crates/orion-cas" }
 orion-snapshot = { version = "=0.1.0-dev", path = "crates/orion-snapshot" }
+orion-crypto = { version = "=0.1.0-dev", path = "crates/orion-crypto" }
+zeroize = "1"

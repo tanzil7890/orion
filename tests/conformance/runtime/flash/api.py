@@ -1,5 +1,6 @@
 """Real loopback HTTP -> node -> disposable KVM service on a clean hosted VM."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 from http.client import HTTPConnection
 import json
 import os
@@ -233,8 +234,61 @@ SCHEMA = b'{"name":"orion.byte_count","version":1,"input":{"text":"utf8[0..1024]
 MODULE = "0061736d0100000001070160027f7f017f030201000707010372756e00000a09010700200020016a0b"
 
 
+def checkpoint(box, token):
+    """Inspect the real broker's committed origin while the sandbox is asleep."""
+    assert not list(STATE.glob("*/state"))
+    marker, = STATE.glob("*/checkpoint/ready")
+    root = marker.parent
+    origin, = root.glob("origin-*")
+    for directory in (root.parent, root, origin):
+        assert directory.is_dir() and not directory.is_symlink()
+        assert directory.stat().st_mode & 0o777 == 0o700
+    files = {p.name: p for p in origin.iterdir()}
+    assert len(files) == 3
+    paths = {"ready": marker}
+
+    def read(path, limit):
+        assert path.is_file() and not path.is_symlink()
+        meta = path.stat()
+        assert meta.st_uid == 60973 and meta.st_nlink == 1 and meta.st_mode & 0o077 == 0
+        assert 0 < meta.st_size <= limit
+        data = path.read_bytes()
+        assert token.encode() not in data and TOKEN.encode() not in data
+        return data
+
+    def blob(descriptor, kind):
+        path = files.pop(descriptor["digest"])
+        assert descriptor["media_type"] == kind and descriptor["compression"] == "none"
+        assert descriptor["encryption"] == ("none" if kind == "manifest" else "aes256_gcm")
+        assert path.stat().st_mode & 0o777 == 0o400
+        data = read(path, 48 * 1024**2 + 28 if kind == "memory" else 64 * 1024)
+        assert len(data) == descriptor["size"]
+        assert path.name == "sha256:" + hashlib.sha256(data).hexdigest()
+        paths[kind] = path
+        return data
+
+    reference = json.loads(read(marker, 64 * 1024))
+    envelope = json.loads(blob(reference["manifest"], "manifest"))
+    assert reference["signature"] and envelope["signature"]
+    manifest = envelope["manifest"]
+    assert manifest["profile"]["snapshot_format_version"] == 1
+    assert manifest["encryption"]["algorithm"] == "aes256_gcm"
+    capture = manifest["capture"]
+    assert capture["snapshot_id"] == reference["snapshot_id"]
+    assert capture["scope"]["project"] == PROJECT
+    assert capture["sandbox_id"] == box.rsplit("/", 1)[1]
+    nonces = set()
+    for kind in ("memory", "filesystem"):
+        part, = manifest[kind + "_artifacts"]
+        data = blob(part["descriptor"], kind)
+        assert len(data) > (1024 if kind == "memory" else 28)
+        assert part["nonce"] == data[:12].hex()
+        nonces.add(part["nonce"])
+    assert len(nonces) == 2 and not files
+    return paths
+
+
 def brokered():
-    import hashlib
     import socket
     ctl("stop", A, B, API)
     assert not STATE.exists()
@@ -326,16 +380,18 @@ def brokered():
     change("hibernate", "hibernated")
     ready(2)
     ctl("stop", A, B, BROKER)
-    image, = STATE.glob("*/state")
-    assert image.stat().st_size > 1024 and token.encode() not in image.read_bytes()
-    print("PASS durable state with both runners and broker stopped", image.stat().st_size)
+    sealed = checkpoint(a, token)
+    print("PASS v1 manifest and encrypted memory and files with both runners and broker stopped",
+          sealed["memory"].stat().st_size)
     ctl("start", BROKER)
     wait(lambda: Path("/run/orion-broker/broker.sock").is_socket())
     ctl("start", A, B)
     ready(2)
     change("resume", "ready")
-    assert not image.exists()
-    assert execute(a, "identity")["stdout"] != before
+    assert not sealed["ready"].parent.exists()
+    assert execute(a, "read")["stdout"] == "1"
+    after = execute(a, "identity")["stdout"]
+    assert len(before) == len(after) == 32 and before[:16] != after[:16] and before[16:] != after[16:]
     assert call("module", MODULE, arg=41)["stdout"] == "42"
     assert call("read", "note")["stdout"] == token
     call("secret", signer, 403)
@@ -345,25 +401,33 @@ def brokered():
     delete(a)
     ready(2)
     assert not list(STATE.iterdir())
-    damaged = create()
-    change("hibernate", "hibernated", damaged)
-    ready(2)
-    image, = STATE.glob("*/state")
-    with image.open("r+b") as f:
-        f.seek(-1, os.SEEK_END)
-        byte = f.read(1)[0]
-        f.seek(-1, os.SEEK_END)
-        f.write(bytes([byte ^ 1]))
-    etag = request(damaged)[1]["ETag"]
-    op = request(damaged + ":resume", method="POST", status=202,
-                 etag=etag, key=secrets.token_hex(16))[0]
-    wait(lambda: request(BASE + "/operations/" + op["id"])[0]["state"] == "failed")
-    assert request(damaged)[0]["status"]["phase"] == "failed"
-    ready(2)
-    delete(damaged)
-    ready(2)
-    assert not list(STATE.iterdir())
-    print("PASS corrupted checkpoint rejected and failed lineage removed")
+    for target in ("ready", "memory", "filesystem", "note"):
+        damaged = create()
+        call("write", {"path": "note", "data": token}, box=damaged)
+        change("hibernate", "hibernated", damaged)
+        ready(2)
+        sealed = checkpoint(damaged, token)
+        if target == "note":
+            path = sealed["ready"].parent.parent / "files/note"
+            assert not path.parent.is_symlink() and not path.is_symlink()
+            assert path.stat().st_nlink == 1 and path.read_bytes() == token.encode()
+        else:
+            path = sealed[target]
+        with path.open("r+b") as f:
+            f.seek(-1, os.SEEK_END)
+            byte = f.read(1)[0]
+            f.seek(-1, os.SEEK_END)
+            f.write(bytes([byte ^ 1]))
+        etag = request(damaged)[1]["ETag"]
+        op = request(damaged + ":resume", method="POST", status=202,
+                     etag=etag, key=secrets.token_hex(16))[0]
+        wait(lambda: request(BASE + "/operations/" + op["id"])[0]["state"] == "failed")
+        assert request(damaged)[0]["status"]["phase"] == "failed"
+        ready(2)
+        delete(damaged)
+        ready(2)
+        assert not list(STATE.iterdir())
+        print("PASS tampered", target, "rejected and failed lineage removed")
     for unit in (A, B, API, BROKER):
         log = run("journalctl", "-u", unit, "-o", "cat", "--no-pager")
         assert all(secret not in log for secret in (TOKEN, token, signature))

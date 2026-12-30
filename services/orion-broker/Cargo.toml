@@ -22,3 +22,9 @@ ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+orion-crypto = { workspace = true, features = ["development"] }
+orion-artifacts.workspace = true
+orion-snapshot = { workspace = true, features = ["local"] }
+zeroize.workspace = true

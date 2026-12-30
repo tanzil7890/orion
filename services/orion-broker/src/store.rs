@@ -1,18 +1,20 @@
-//! Checkpoints are authenticated for one future generation on this host.
+//! Host-local checkpoint identity and read-only compatibility with the
+//! original single-envelope vault. All new writes use signed v1 objects.
+use orion_artifacts::Digest;
+use orion_crypto::DevelopmentKeys;
 use orion_errors::{Code, Result};
 use orion_protocol::{
     Lease,
     flash::{Hello, MAX_IMAGE},
 };
-use ring::{
-    aead,
-    rand::{SecureRandom, SystemRandom},
-};
+use orion_snapshot::{CheckpointContext, Lineage};
+use ring::aead;
 use std::{
     fs::{self, File},
-    io::Write,
+    io::Read,
     path::Path,
 };
+use zeroize::Zeroizing;
 
 fn io<T>(_: T) -> Code {
     Code::Unavailable
@@ -20,78 +22,135 @@ fn io<T>(_: T) -> Code {
 fn bad<T>(_: T) -> Code {
     Code::IncompatibleTemplate
 }
-fn binding(to: Lease, digest: &str) -> Result<Vec<u8>> {
-    serde_json::to_vec(&("orion.snapshot.v1", Hello::current(), to, digest)).map_err(bad)
-}
-pub struct Vault(aead::LessSafeKey);
-impl Vault {
-    pub fn new(bytes: &[u8]) -> Result<Self> {
-        Ok(Self(aead::LessSafeKey::new(
-            aead::UnboundKey::new(&aead::AES_256_GCM, bytes).map_err(bad)?,
-        )))
-    }
-    pub fn save(&self, dir: &Path, mut from: Lease, digest: &str, mut data: Vec<u8>) -> Result<()> {
-        orion_secret_broker::allow_copy(dir)?;
-        if !(1..=MAX_IMAGE).contains(&data.len()) {
-            return Err(Code::ResourceExhausted);
-        }
-        from.generation = from.generation.next()?.next()?;
-        let mut nonce = [0; 12];
-        SystemRandom::new().fill(&mut nonce).map_err(io)?;
-        self.0
-            .seal_in_place_append_tag(
-                aead::Nonce::assume_unique_for_key(nonce),
-                aead::Aad::from(binding(from, digest)?),
-                &mut data,
-            )
-            .map_err(io)?;
-        let mut stage = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
-        stage
-            .write_all(&nonce)
-            .and_then(|()| stage.write_all(&data))
-            .and_then(|()| stage.as_file().sync_all())
-            .map_err(io)?;
-        stage.persist_noclobber(dir.join("state")).map_err(io)?;
-        sync(dir)
-    }
-    pub fn take(&self, dir: &Path, to: Lease, digest: &str) -> Result<Vec<u8>> {
-        orion_secret_broker::allow_copy(dir)?;
-        let path = dir.join("state");
-        let len = fs::metadata(&path).map_err(io)?.len();
-        if !(29..=MAX_IMAGE as u64 + 28).contains(&len) {
-            return Err(Code::IncompatibleTemplate);
-        }
-        let mut bytes = fs::read(&path).map_err(io)?;
-        if bytes.len() as u64 != len {
-            return Err(Code::IncompatibleTemplate);
-        }
-        let (nonce, body) = bytes.split_at_mut(12);
-        let plain = self
-            .0
-            .open_in_place(
-                aead::Nonce::try_assume_unique_for_key(nonce).map_err(bad)?,
-                aead::Aad::from(binding(to, digest)?),
-                body,
-            )
-            .map_err(bad)?;
-        // Fail closed on uncertain delivery. Never start two owners from the same image.
-        fs::remove_file(path).map_err(io)?;
-        sync(dir)?;
-        Ok(plain.to_vec())
-    }
-}
+
 pub fn sync(dir: &Path) -> Result<()> {
     File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(|_| Code::OutcomeUnknown)
 }
+
+fn fingerprint() -> Result<Digest> {
+    // A control-plane lease only survives on this boot. Include the CPU
+    // interface presented to the worker and reject a changed host profile.
+    if !cfg!(target_arch = "x86_64") {
+        return Err(Code::UnsupportedCapability);
+    }
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(io)?;
+    let mut cpu = String::new();
+    File::open("/proc/cpuinfo")
+        .map_err(io)?
+        .take(64 * 1024)
+        .read_to_string(&mut cpu)
+        .map_err(io)?;
+    let flags = cpu
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.trim() == "flags")
+        .map(|(_, v)| v.trim())
+        .filter(|v| !v.is_empty())
+        .ok_or(Code::IncompatibleTemplate)?;
+    if boot.trim().len() != 36 {
+        return Err(Code::IncompatibleTemplate);
+    }
+    Ok(Digest::of(
+        &serde_json::to_vec(&("linux.x86_64.flash.v1", boot.trim(), flags)).map_err(bad)?,
+    ))
+}
+
+pub struct Vault {
+    pub keys: DevelopmentKeys,
+    legacy: aead::LessSafeKey,
+    cpu: Digest,
+}
+
+impl Vault {
+    pub fn new(bytes: &[u8]) -> Result<Self> {
+        Ok(Self {
+            keys: DevelopmentKeys::new(bytes)?,
+            legacy: aead::LessSafeKey::new(
+                aead::UnboundKey::new(&aead::AES_256_GCM, bytes).map_err(bad)?,
+            ),
+            cpu: fingerprint()?,
+        })
+    }
+
+    pub fn context(&self, dir: &Path, lease: Lease, policy: &str) -> Result<CheckpointContext> {
+        orion_secret_broker::allow_copy(dir)?;
+        let revoked = match dir.join("revoked").symlink_metadata() {
+            Ok(meta) if meta.is_file() && meta.len() == 0 => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            _ => return Err(Code::Forbidden),
+        };
+        let evidence = serde_json::to_vec(&(
+            "orion.unexposed.v1",
+            lease.scope,
+            lease.sandbox,
+            policy,
+            revoked,
+        ))
+        .map_err(bad)?;
+        Ok(CheckpointContext {
+            scope: lease.scope,
+            sandbox_id: lease.sandbox,
+            generation: lease.generation,
+            fence: lease.fence,
+            policy_digest: format!("sha256:{policy}").parse()?,
+            template_digest: Digest::of(&serde_json::to_vec(&Hello::current()).map_err(bad)?),
+            eligibility_digest: Digest::of(&evidence),
+            cpu_compatibility_domain: self.cpu,
+        })
+    }
+
+    /// Only an original state file without a v1 directory is eligible.
+    /// A failed v1 verification can never fall through to this reader.
+    pub fn take_legacy(
+        &self,
+        owner: &mut Lineage,
+        to: Lease,
+        digest: &str,
+        authorize: impl FnOnce() -> Result<()>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        orion_secret_broker::allow_copy(owner.path())?;
+        let file = owner.legacy_file()?;
+        let len = file.metadata().map_err(io)?.len();
+        if !(29..=MAX_IMAGE as u64 + 28).contains(&len) {
+            return Err(Code::IncompatibleTemplate);
+        }
+        let mut bytes = Zeroizing::new(Vec::with_capacity(len as usize));
+        file.take(len + 1).read_to_end(&mut bytes).map_err(io)?;
+        if bytes.len() as u64 != len {
+            return Err(Code::IncompatibleTemplate);
+        }
+        let nonce = aead::Nonce::try_assume_unique_for_key(&bytes[..12]).map_err(bad)?;
+        let aad = serde_json::to_vec(&("orion.snapshot.v1", Hello::current(), to, digest))
+            .map_err(bad)?;
+        let size = self
+            .legacy
+            .open_within(nonce, aead::Aad::from(aad), &mut bytes, 12..)
+            .map_err(bad)?
+            .len();
+        bytes.truncate(size);
+        authorize()?;
+        if !owner.legacy()? {
+            return Err(Code::Forbidden);
+        }
+        fs::remove_file(owner.path().join("state")).map_err(io)?;
+        sync(owner.path())?;
+        Ok(bytes)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use orion_domain::*;
     #[test]
     fn scope_version_integrity_and_one_use() {
-        let d = tempfile::tempdir().unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let dir = d.path();
         let source = Lease {
             scope: Scope {
@@ -106,42 +165,54 @@ mod tests {
             generation: Generation::new(3).unwrap(),
             ..source
         };
-        Vault::new(&[7; 32])
-            .unwrap()
-            .save(dir, source, "digest", b"synthetic-guest-state".to_vec())
-            .unwrap();
+        let mut owner = Lineage::open(dir).unwrap();
         let vault = Vault::new(&[7; 32]).unwrap();
         let path = dir.join("state");
+        // Deterministic fixture for the original, pre-manifest format.
+        let mut payload = b"synthetic-guest-state".to_vec();
+        let nonce = [17u8; 12];
+        let aad =
+            serde_json::to_vec(&("orion.snapshot.v1", Hello::current(), dest, "digest")).unwrap();
+        vault
+            .legacy
+            .seal_in_place_append_tag(
+                aead::Nonce::assume_unique_for_key(nonce),
+                aead::Aad::from(aad),
+                &mut payload,
+            )
+            .unwrap();
+        fs::write(&path, [&nonce[..], &payload].concat()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut take =
+            |lease, policy: &str| vault.take_legacy(&mut owner, lease, policy, || Ok(()));
         let mut sealed = fs::read(&path).unwrap();
         assert!(!sealed.windows(9).any(|v| v == b"synthetic"));
-        assert!(vault.take(dir, source, "digest").is_err());
-        assert!(vault.take(dir, dest, "other").is_err());
+        assert!(take(source, "digest").is_err());
+        assert!(take(dest, "other").is_err());
         assert!(
-            vault
-                .take(
-                    dir,
-                    Lease {
-                        sandbox: SandboxId::generate(),
-                        ..dest
-                    },
-                    "digest"
-                )
-                .is_err()
+            take(
+                Lease {
+                    sandbox: SandboxId::generate(),
+                    ..dest
+                },
+                "digest"
+            )
+            .is_err()
         );
         sealed[12] ^= 1;
         fs::write(&path, &sealed).unwrap();
-        assert!(vault.take(dir, dest, "digest").is_err());
+        assert!(take(dest, "digest").is_err());
         sealed[12] ^= 1;
         fs::write(&path, sealed).unwrap();
         assert_eq!(
-            vault.take(dir, dest, "digest").unwrap(),
+            take(dest, "digest").unwrap().as_slice(),
             b"synthetic-guest-state"
         );
-        assert!(vault.take(dir, dest, "digest").is_err());
+        assert!(take(dest, "digest").is_err());
         fs::write(dir.join("taint"), "").unwrap();
-        assert_eq!(
-            vault.save(dir, source, "digest", vec![1]),
+        assert!(matches!(
+            vault.context(dir, source, &"1".repeat(64)),
             Err(Code::Forbidden)
-        );
+        ));
     }
 }

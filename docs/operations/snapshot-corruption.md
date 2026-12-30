@@ -1,7 +1,23 @@
 # Local snapshot corruption and recovery
 
-This procedure applies to the development object store and cache only.
-Leave the separate Flash v2 broker vault and its exposure markers intact.
+## Broker-owned checkpoints
+
+The broker stores each hibernated lineage under its private directory in
+`/var/lib/orion-broker`. Only `checkpoint/ready` with three authenticated
+origin objects is eligible for v1 recovery. A crash before rename can leave
+`checkpoint.pending`, which the exclusive owner can reclaim on the next
+authorized publication. Never promote it manually, manufacture a missing
+receipt, edit `files`, or remove a taint or revocation marker.
+
+Use the [authenticated lifecycle](../security/capability-model.md#hibernate-resume-and-delete).
+On failure inspect the operation before retrying. A missing consumed receipt
+means there may have been a delivery. Do not replay it. Preserve evidence
+under the operator's retention policy, then explicitly delete the failed
+lineage through the API. Never purge broker objects through the standalone
+cache tools. A legacy `state` file is valid only without v1 directories.
+See [ADR 0016](../adr/0016-one-use-encrypted-checkpoints.md) for rollback.
+
+The remaining sections concern operator-owned standalone stores and caches.
 
 ## Set storage limits
 
