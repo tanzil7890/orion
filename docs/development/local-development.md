@@ -15,6 +15,15 @@ runs formatting, lint, all development features, tests, docs and drift checks.
 for the separate network-dependent security gate. On Linux the additional
 process tests use nonprivileged development hosts.
 
+## Snapshot metadata and storage
+
+Run `just test-snapshot` on Linux or macOS. The tests create private temporary
+partitions, exercise recovery after an interrupted transfer and remove the
+fixtures on exit. Use [the inspector example](../architecture/snapshot-format-v1.md#reproduce-the-contract)
+to verify signed metadata offline. The [corruption procedure](../operations/snapshot-corruption.md)
+explains quota errors, quarantine and safe recovery. The new libraries
+have no HTTP endpoint or guest restore command.
+
 ## Apple Silicon
 
 Follow the [Mac guide](../compatibility/flash-apple.md) for native Python,

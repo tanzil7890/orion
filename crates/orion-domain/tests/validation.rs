@@ -4,6 +4,14 @@ use serde_json::{from_str, to_string};
 
 #[test]
 fn ids_counters_and_bounds() {
+    let snapshot = SnapshotId::generate();
+    let volume = VolumeId::generate();
+    assert_eq!(snapshot.to_string().parse(), Ok(snapshot));
+    assert_eq!(volume.to_string().parse(), Ok(volume));
+    assert!(snapshot.to_string().starts_with("snp_"));
+    assert!(volume.to_string().starts_with("vol_"));
+    assert!(snapshot.to_string().parse::<VolumeId>().is_err());
+    assert!(volume.to_string().parse::<SnapshotId>().is_err());
     let id = SandboxId::generate();
     assert_eq!(from_str::<SandboxId>(&to_string(&id).unwrap()).unwrap(), id);
     assert!(id.to_string().parse::<ProjectId>().is_err());

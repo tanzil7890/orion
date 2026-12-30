@@ -1,0 +1,18 @@
+[package]
+name = "orion-artifacts"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-domain.workspace = true
+orion-errors.workspace = true
+serde.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

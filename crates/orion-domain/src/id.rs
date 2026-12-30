@@ -48,6 +48,8 @@ macro_rules! id {
 id!(OrganizationId, "org_");
 id!(ProjectId, "prj_");
 id!(SandboxId, "sbx_");
+id!(SnapshotId, "snp_");
+id!(VolumeId, "vol_");
 id!(NodeId, "nod_");
 id!(OperationId, "op_");
 id!(RequestId, "req_");

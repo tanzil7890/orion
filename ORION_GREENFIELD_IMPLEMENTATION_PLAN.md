@@ -19,7 +19,8 @@
 | 3 · Orion Flash | Complete for the fixed development component | [Two authenticated KVM slots and 21,000 template cycles](https://github.com/tanzil7890/orion/actions/runs/52275386832/job/161662237005) · [timings](docs/benchmarks/flash-baseline.md) |
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
-| 5–15 · Artifact store through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
+| 5 · Local CAS and durable snapshots | Package 22 verified for development. Package 23 pending | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
+| 6–15 · Persistent control plane through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -3312,10 +3313,25 @@ images between architectures.
 
 ## Milestone 5 — Local CAS and Durable Snapshot Engine
 
-**Next work.** Reuse the verified local image adapter and authenticated
-envelope in `crates/orion-runtime-flash/qualification/image.rs` and
-`services/orion-broker/src/store.rs`. Extend their failure tests before
-introducing shared storage. Keep one-use restore and taint checks intact.
+**In progress.** [Package 22](docs/development/implementation-status.md#milestone-5-handoff)
+is verified for local development with `just test-snapshot`. The signed v1
+format and local store remain separate from the existing broker. Durable
+restore through the new format is still disabled.
+
+- [x] Steps 1–4. Canonical signed v1 metadata, typed descriptors, scoped
+  store interface, local origin and cache, streaming checks and atomic admission.
+- [x] Step 10 for local storage. Strong reader pins, collection with a
+  caller-supplied mark set, pressure eviction and crash recovery.
+- [x] Step 11. [Offline inspector](docs/architecture/snapshot-format-v1.md#reproduce-the-contract)
+  authenticates the manifest before displaying a bounded summary.
+- [x] Step 13. Invalid signatures, every truncated prefix and single-byte
+  mutations of the fixture, oversized fields and incompatible profiles.
+- [ ] Step 12 has a golden v1 metadata fixture. Encrypted VM fixtures and
+  cross-version recovery remain open.
+- [ ] Steps 5–9 and 14. Complete package 23 and qualify the full recovery
+  path, durable retention, clone reseeding and separate restore benchmarks.
+  Reuse the verified Flash image adapter and authenticated broker envelope.
+  Keep one-use restore and secret exposure checks intact.
 
 ### Goal
 
@@ -4357,7 +4373,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 21. **Secret broker development provider** — snapshot blocking tests.
 - [x] 21a. **Native Apple Silicon development host** — [local CLI, build and refusal checks](docs/compatibility/flash-apple.md).
 - [x] 21b. **Physical Mac acceptance** — [real M3 VM lifetimes and measurements](docs/benchmarks/flash-apple.md).
-- [ ] 22. **Snapshot manifest and local CAS** — corruption tests.
+- [x] 22. **Snapshot manifest and local CAS** — [signed metadata, corrupt input, pin and eviction tests](docs/architecture/snapshot-format-v1.md).
 - [ ] 23. **Encrypted snapshot round trip** — development KMS adapter.
 - [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
 - [ ] 25. **Transactional operation/outbox** — crash/replay tests.
@@ -4964,7 +4980,8 @@ not mark a production gate as passed.
 - [x] Opt-in Flash v2. Metered Wasm and authenticated same-host VM recovery across worker and broker replacement.
 - [x] Milestone 4.1 development host. Pinned ARM64 image, signed Mac host, portable API tests, refusal without virtualization and shared Linux VM checks.
 - [x] Milestone 4.1 acceptance. [Physical Apple M3 results](docs/benchmarks/flash-apple.md) and [reproduction instructions](docs/compatibility/flash-apple.md).
-- [ ] Next, start [package 22 in Milestone 5](docs/development/implementation-status.md#milestone-5-handoff). Add the snapshot manifest and local content-addressed store with pinning, corruption and eviction tests.
+- [x] Milestone 5 package 22. Signed checkpoint metadata, scoped local object storage and verified cache fills. Run `just test-snapshot`.
+- [ ] Next, [package 23 in Milestone 5](docs/development/implementation-status.md#milestone-5-handoff). Qualify encrypted checkpoint publication and restore on a supported backend.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

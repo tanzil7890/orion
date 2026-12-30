@@ -49,6 +49,10 @@ verify-generated:
 dev-fake:
     cargo run --locked -q -p orion-control --features dev-fake -- serve
 
+# Signed metadata and local cache integration on Linux and macOS.
+test-snapshot:
+    cargo test --locked -p orion-artifacts -p orion-cas -p orion-snapshot -p snapshot-inspector
+
 test-contract:
     cargo build --locked -q -p orion-control --features dev-fake
     python3 tests/contract/http_test.py

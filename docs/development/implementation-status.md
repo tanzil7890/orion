@@ -68,21 +68,24 @@ retains the isolated service, authenticated execution and brokered recovery.
 
 ## Milestone 5 handoff
 
-Start with `git fetch origin`, `git status -sb` and `git rev-parse HEAD origin/main`.
-Use the merged state of [PR #8](https://github.com/tanzil7890/orion/pull/8)
-or its successor on main. Check [architecture](../../ARCHITECTURE.md),
-[the runner protocol](../architecture/node-runner.md), ADRs
-[0010](../adr/0010-flash-qualification.md), [0011](../adr/0011-host-capability-brokers.md)
-and [0012](../adr/0012-secret-exposure-and-checkpoint-eligibility.md), then
-read handbook sections 14, 15, Milestone 5 and 37.3. Packages 22–23 are
-planned. No portable recovery or production key provider exists.
+**Package 22 is verified for local development. Milestone 5 remains open.**
+The starting revision is [the merge of PR #8](https://github.com/tanzil7890/orion/commit/9ac52d53929b9fa73f07a74b33f0fb3eb95d3af9).
+Check `git status -sb` and `git rev-parse HEAD origin/main` after fetching.
+Read handbook sections 14, 15, Milestone 5 and 37.3 alongside
+[the architecture](../../ARCHITECTURE.md) and [runner protocol](../architecture/node-runner.md).
 
-1. **Package 22** defines a canonical versioned manifest in
-   `api/proto/orion/v1/snapshot.proto` and `crates/orion-snapshot/src/manifest.rs`.
-   Define descriptors and a store interface in `crates/orion-artifacts`.
-   Add bounded streaming verification, atomic admission, quarantine, pins
-   and eviction in `crates/orion-cas`. Test malformed, corrupt, truncated and
-   oversized inputs, interrupted writes, competing admissions and pin/GC races.
+1. **Package 22** adds a [signed manifest and inspector](../architecture/snapshot-format-v1.md),
+   [scoped artifact port](../../crates/orion-artifacts/src/store.rs) and
+   [local origin and cache](../../crates/orion-cas/src/lib.rs).
+   See [ADR 0014](../adr/0014-versioned-signed-snapshots.md),
+   [ADR 0015](../adr/0015-content-addressed-local-cache.md) and the
+   [corruption procedure](../operations/snapshot-corruption.md).
+   On the physical Apple M3, `just test-snapshot` passed all 35 tests.
+   The nine concurrency and capacity tests passed 25 consecutive runs.
+   Coverage includes process exit during upload, independent locks, quota
+   exhaustion, corruption quarantine, rejection of writable published files,
+   wrong tenant and fence, cold fill and offline cache hits. These tests use
+   synthetic opaque chunks. No VM has been restored through this format.
 2. **Package 23** builds on that contract. Reuse
    [the image codec](../../crates/orion-runtime-flash/qualification/image.rs)
    and [the existing envelope](../../services/orion-broker/src/store.rs).

@@ -1,0 +1,24 @@
+[package]
+name = "orion-snapshot"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-domain.workspace = true
+orion-errors.workspace = true
+orion-artifacts.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+ring.workspace = true
+
+[dev-dependencies]
+orion-cas.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+orion-protocol.workspace = true
