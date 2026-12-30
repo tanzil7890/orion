@@ -45,18 +45,60 @@ The [Flash job](https://github.com/tanzil7890/orion/actions/runs/52275386832/job
 runner lifecycle on an ephemeral GitHub VM. The [repository checks](https://github.com/tanzil7890/orion/actions/runs/52275386794)
 cover the local model, dependency policy, release exclusion and clean builds.
 
-## Resume development
+## Apple Silicon development
 
-1. Run `just bootstrap`, `just check` and `just production-check`. Run
-   `just test-runner` with named Unix socket support. Run the isolated Linux
-   qualification workflow on the trusted branch for real KVM testing.
-2. Read the [protocol](../architecture/node-runner.md), [Flash guide](../compatibility/flash-function.md),
-   [isolation profile](../security/node-hardening.md) and [ADR 0010](../adr/0010-flash-qualification.md).
-3. Start Milestone 5 at package 22. Design the manifest, pinning and
-   eviction rules for a local content-addressed store. Reuse the tested
-   image codec and keep the one-use restore and exposure barriers.
+**Milestone 4.1 is complete for the local developer command.** On a physical
+Apple M3 running macOS 26.5.2, both clean builds of
+[`31c71b7`](https://github.com/tanzil7890/orion/commit/31c71b79ff211928afaf778dea283cefcf902ad3)
+matched the pinned ARM64 image. The signed worker booted, restored the
+counter to 1 with fresh identity, rejected bad and looping modules, returned
+42 on 100 warm calls and returned −41 in another process. See the
+[physical acceptance record and 1,000-VM benchmark](../benchmarks/flash-apple.md).
+Follow the [Mac guide](../compatibility/flash-apple.md) for setup and
+[local commands](local-development.md#apple-silicon).
 
-The development profile requires a live control plane and the original
-host key. Persistent control state, general Linux workloads, remote
-recovery, release approval and repository enforcement remain open.
-Discard the disposable VM and use the default model to roll back.
+The [hosted Mac](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081727)
+covers compilation, signing, image reproducibility and refusal without
+virtualization. Separate compiler-host pins account for different ARM64
+outputs. Both [Apple dependency graphs](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081492)
+and [Linux isolation and KVM](https://github.com/tanzil7890/orion/actions/runs/52682615004)
+are checked independently. The standalone Mac worker runs trusted fixtures
+and process-local snapshots. The Mac HTTP server remains a model. Linux
+retains the isolated service, authenticated execution and brokered recovery.
+
+## Milestone 5 handoff
+
+Start with `git fetch origin`, `git status -sb` and `git rev-parse HEAD origin/main`.
+Use the merged state of [PR #8](https://github.com/tanzil7890/orion/pull/8)
+or its successor on main. Check [architecture](../../ARCHITECTURE.md),
+[the runner protocol](../architecture/node-runner.md), ADRs
+[0010](../adr/0010-flash-qualification.md), [0011](../adr/0011-host-capability-brokers.md)
+and [0012](../adr/0012-secret-exposure-and-checkpoint-eligibility.md), then
+read handbook sections 14, 15, Milestone 5 and 37.3. Packages 22–23 are
+planned. No portable recovery or production key provider exists.
+
+1. **Package 22** defines a canonical versioned manifest in
+   `api/proto/orion/v1/snapshot.proto` and `crates/orion-snapshot/src/manifest.rs`.
+   Define descriptors and a store interface in `crates/orion-artifacts`.
+   Add bounded streaming verification, atomic admission, quarantine, pins
+   and eviction in `crates/orion-cas`. Test malformed, corrupt, truncated and
+   oversized inputs, interrupted writes, competing admissions and pin/GC races.
+2. **Package 23** builds on that contract. Reuse
+   [the image codec](../../crates/orion-runtime-flash/qualification/image.rs)
+   and [the existing envelope](../../services/orion-broker/src/store.rs).
+   Preserve the [broker checks](../../services/orion-broker/src/service.rs),
+   lease and tenant binding, one-use consumption and secret exposure barriers.
+   Add key management in `crates/orion-crypto`, quiescence, two-phase publication,
+   authorization and compatibility checks before mapping, and reseeding.
+   Prove the round trip after runner replacement. Reject wrong tenants,
+   unsupported formats and partial commits. Maintain golden fixtures and
+   separate cache-hit, miss and remote-fetch measurements.
+3. **Regressions** include `just test-mac`, `just security`, clean
+   `just release-check`, schema compatibility and [Linux CI](ci.md).
+   Preserve the Linux process tests, AppArmor, namespace and cgroup checks,
+   capability denials, authenticated API recovery and 21,000 KVM cycles.
+   The current same-host recovery needs a live control plane, the original
+   host key and the local workspace. Keep unsupported backends disabled.
+
+Persistent control metadata, general Linux workloads, production isolation,
+release approval, license selection and repository enforcement remain open.

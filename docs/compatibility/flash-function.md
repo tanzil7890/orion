@@ -1,10 +1,14 @@
 # Orion Flash function runtime
 
-Flash uses an x86-64 KVM guest and an authenticated loopback API. The
+The Linux service uses an x86-64 KVM guest and an authenticated loopback API. The
 `flash.v1` contract runs built-in functions, retains state and supports
 rewind. The [Flash v2 operator guide](../security/capability-model.md)
 covers customer WebAssembly, broker calls and persistent guest state.
 The default development server still uses the original lifecycle model.
+
+For local function development on an M3 or other ARM64 Mac, use the
+[Apple Silicon guide](flash-apple.md). It covers the native developer
+host, image checks and the separate physical VM test.
 
 ## Reproduce the qualification
 
