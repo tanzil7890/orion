@@ -3,8 +3,9 @@ use crate::{
     commit::{Receipt, chunk_aad, key_aad, reference_aad},
     eligibility::{WORKSPACE_LIMIT, check_time},
 };
-use orion_artifacts::{MediaType, Store, copy_verified};
+use orion_artifacts::{Digest, MediaType, Store, copy_verified};
 use orion_crypto::KeyProvider;
+use orion_domain::Fence;
 use orion_errors::{Code, Result};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use std::time::Instant;
@@ -91,6 +92,37 @@ pub(crate) fn load(
 }
 
 impl Lineage {
+    /// A managed handoff advances one fence. Authenticate every original
+    /// manifest and chunk against the source fence from the broker's register,
+    /// and require the destination authority to commit before consumption.
+    pub fn restore_handoff(
+        &mut self,
+        mut check: RestoreCheck<'_>,
+        source: Fence,
+        evidence: [u8; 32],
+        advance: impl FnOnce() -> Result<()>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        check_time(check.deadline)?;
+        if source.next()? != check.destination.fence {
+            return Err(Code::StaleFence);
+        }
+        check.destination.fence = source;
+        self.consume(
+            check.destination.scope,
+            |origin, receipt| {
+                if Digest::of(receipt).as_bytes() != &evidence {
+                    return Err(Code::StaleFence);
+                }
+                load(origin, origin, receipt, &check)
+            },
+            || {
+                check_time(check.deadline)?;
+                advance()?;
+                check_time(check.deadline)
+            },
+        )
+    }
+
     /// One-use release. A verified image may cross the broker channel only
     /// after the durable reference has been consumed and the directory synced.
     pub fn restore(

@@ -2,7 +2,7 @@ use crate::{
     Artifact, Capture, Encryption, FlashProfile, Lineage, Manifest, SafePoint,
     eligibility::check_time, manifest::FLASH_IMAGE_LIMIT,
 };
-use orion_artifacts::{Descriptor, MediaType, Store};
+use orion_artifacts::{Descriptor, Digest, MediaType, Store};
 use orion_crypto::{DataKey, KeyProvider};
 use orion_domain::SnapshotId;
 use orion_errors::{Code, Result};
@@ -143,6 +143,21 @@ impl Lineage {
         signer: &Ed25519KeyPair,
         revalidate: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
+        self.commit_evidence(point, image, keys, signer, revalidate)
+            .map(|_| ())
+    }
+
+    /// The handoff identifier covers the exact signed receipt we produced,
+    /// including the random snapshot ID and authenticated manifest reference.
+    /// Return it only after durable publication of the entire checkpoint.
+    pub fn commit_evidence(
+        &mut self,
+        point: SafePoint,
+        image: Vec<u8>,
+        keys: &dyn KeyProvider,
+        signer: &Ed25519KeyPair,
+        revalidate: impl FnOnce() -> Result<()>,
+    ) -> Result<Digest> {
         let end = point.deadline;
         let mut image = Zeroizing::new(image);
         self.publish(
