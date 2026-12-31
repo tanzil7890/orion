@@ -340,6 +340,7 @@ fn v4_upgrade_preserves_reserved_capacity_without_inventing_authority() -> Resul
         .unwrap();
     accounting(&db, 1);
     migrate(&mut owner, LATEST)?;
+    db.grant_pages();
     assert_eq!(
         Pool::scheduler(vec![db.scheduling()]).err(),
         Some(Code::Forbidden)

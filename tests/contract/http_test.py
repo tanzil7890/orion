@@ -20,6 +20,23 @@ BINARY = "target/debug/orion-control"
 
 
 class Lifecycle(unittest.TestCase):
+    mode = "development"
+
+    def settings(self):
+        return {}
+
+    def launch(self):
+        self.server = subprocess.Popen([BINARY,"serve"], env=self.env, text=True,
+                                       stdout=subprocess.PIPE, stderr=self.logs)
+        with selectors.DefaultSelector() as sel:
+            sel.register(self.server.stdout, selectors.EVENT_READ)
+            self.assertTrue(sel.select(5), "listener failed to start")
+        info=json.loads(self.server.stdout.readline())
+        self.assertEqual(info["mode"],self.mode)
+        ip,port=info["address"].split(":")
+        self.assertEqual(ip,"127.0.0.1")
+        self.port=int(port)
+
     def setUp(self):
         self.token = secrets.token_hex(32)
         self.logs = tempfile.TemporaryFile(mode="w+")
@@ -29,17 +46,10 @@ class Lifecycle(unittest.TestCase):
                    ORION__CONTROL__LISTEN_ADDR="127.0.0.1:0",
                    ORION__CONTROL__TOKEN=self.token,
                    ORION__CONTROL__PROJECT_ID=PROJECT)
-        self.server = subprocess.Popen([BINARY,"serve"], env=env, text=True,
-                                       stdout=subprocess.PIPE, stderr=self.logs)
+        env.update(self.settings())
+        self.env = env
+        self.launch()
         self.addCleanup(self.shutdown)
-        with selectors.DefaultSelector() as sel:
-            sel.register(self.server.stdout, selectors.EVENT_READ)
-            self.assertTrue(sel.select(5), "listener failed to start")
-        info=json.loads(self.server.stdout.readline())
-        self.assertEqual(info["mode"],"development")
-        ip,port=info["address"].split(":")
-        self.assertEqual(ip,"127.0.0.1")
-        self.port=int(port)
 
     def shutdown(self):
         self.server.terminate()
@@ -117,7 +127,7 @@ class Lifecycle(unittest.TestCase):
     def test_reject_unsafe_input(self):
         key=secrets.token_hex(16)
         self.call(BOXES,expect=401,auth=False)
-        self.call(BOXES.replace("000001","000002"),expect=403)
+        self.call(BOXES.replace(PROJECT,PROJECT[:-1]+("2" if PROJECT[-1]=="1" else "1")),expect=403)
         self.call(BOXES+"?limit=0",expect=400)
         self.call(BOXES+"?limit=101",expect=400)
         self.call(BOXES+"?unknown=true",expect=400)

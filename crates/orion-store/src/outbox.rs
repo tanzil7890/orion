@@ -1,21 +1,13 @@
 //! Each dispatcher step uses a separate transaction. The inbox is the
 //! durable audit index or reconciliation notification, never a VM command.
-use crate::{Pool, Repository, database, models};
+use crate::{Pool, Repository, Sandbox, database, models};
 use orion_domain::{Scope, State};
 use orion_errors::{Code, Result};
 use orion_eventing::{Claim, Delivery, Event, Outbox, Topic};
 use postgres::Row;
 use uuid::Uuid;
 
-const CLAIM: &str = "WITH candidate AS (
-    SELECT id FROM orion.outbox
-    WHERE tenant_id=$1 AND project_id=$2 AND delivered_at IS NULL
-      AND (lease_until IS NULL OR lease_until <= statement_timestamp())
-    ORDER BY queued_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
-)
-UPDATE orion.outbox o SET token=$3, lease_until=clock_timestamp()+interval '30 seconds'
-FROM candidate c WHERE o.tenant_id=$1 AND o.project_id=$2 AND o.id=c.id
-RETURNING o.id, o.operation_id, o.version, o.topic";
+type Check = fn(&Sandbox) -> Result<()>;
 
 const CURRENT: &str = "SELECT id,operation_id,version,topic FROM orion.outbox
     WHERE tenant_id=$1 AND project_id=$2 AND id=$3 AND token=$4
@@ -63,6 +55,44 @@ fn decode(scope: Scope, row: &Row) -> Result<Event> {
 }
 
 impl Repository<'_> {
+    fn claim_event(
+        &mut self,
+        scope: Scope,
+        filter: Option<(&'static str, &[u8])>,
+    ) -> Result<Option<Claim>> {
+        let token = Uuid::new_v4();
+        let mut args: Vec<&(dyn postgres::types::ToSql + Sync)> = vec![&self.tenant, &self.project];
+        let predicate;
+        let (restriction, param) = if let Some((operations, ref digest)) = filter {
+            args.push(digest);
+            predicate = format!("AND EXISTS (SELECT 1 {operations} AND o.id=e.operation_id)");
+            (predicate.as_str(), "$4")
+        } else {
+            ("", "$3")
+        };
+        args.push(&token);
+        let sql = format!(
+            "WITH candidate AS (
+            SELECT id FROM orion.outbox e
+            WHERE tenant_id=$1 AND project_id=$2 AND delivered_at IS NULL
+              AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+              {restriction}
+            ORDER BY queued_at, id LIMIT 1 FOR UPDATE OF e SKIP LOCKED
+        )
+        UPDATE orion.outbox o SET token={param}, lease_until=clock_timestamp()+interval '30 seconds'
+        FROM candidate c WHERE o.tenant_id=$1 AND o.project_id=$2 AND o.id=c.id
+        RETURNING o.id, o.operation_id, o.version, o.topic"
+        );
+        let row = self.tx.query_opt(&sql, &args).map_err(database)?;
+        row.map(|row| {
+            Ok(Claim {
+                event: decode(scope, &row)?,
+                token,
+            })
+        })
+        .transpose()
+    }
+
     fn check_claim(&mut self, claim: Claim) -> Result<()> {
         let row = self
             .tx
@@ -78,16 +108,19 @@ impl Repository<'_> {
         Ok(())
     }
 
-    fn receive(&mut self, claim: Claim) -> Result<Delivery> {
+    fn receive(&mut self, claim: Claim, check: Option<Check>) -> Result<Delivery> {
         self.check_claim(claim)?;
         let event = claim.event;
-        let superseded = match event.topic {
-            Topic::Audit => false,
-            Topic::Reconcile => {
-                let (current, row) = self.lock_current(event.operation)?;
-                let op = models::operation(&row)?;
-                op.state != State::Pending || !Self::authorized(&current.lifecycle, &row, &op)?
+        let superseded = if check.is_some() || event.topic == Topic::Reconcile {
+            let (current, row) = self.lock_current(event.operation)?;
+            if let Some(check) = check {
+                check(&current)?;
             }
+            let op = models::operation(&row)?;
+            event.topic == Topic::Reconcile
+                && (op.state != State::Pending || !Self::authorized(&current.lifecycle, &row, &op)?)
+        } else {
+            false
         };
         // Both unique keys and the exact source FK are checked by PostgreSQL
         // in the same write that makes the consumer's effect visible.
@@ -115,44 +148,87 @@ impl Repository<'_> {
             Delivery::Applied
         })
     }
+
+    fn acknowledge(&mut self, claim: Claim, check: Option<Check>) -> Result<()> {
+        self.check_claim(claim)?;
+        if let Some(check) = check {
+            check(&self.lock_current(claim.event.operation)?.0)?;
+        }
+        let updated = self
+            .tx
+            .execute(
+                ACK,
+                &[&self.tenant, &self.project, &claim.event.id, &claim.token],
+            )
+            .map_err(database)?;
+        if updated != 1 {
+            return Err(Code::PreconditionFailed);
+        }
+        Ok(())
+    }
 }
 
 impl Outbox for Pool {
     fn claim(&self, scope: Scope) -> Result<Option<Claim>> {
-        self.transaction(scope, |repo| {
-            let token = Uuid::new_v4();
-            let row = repo
-                .tx
-                .query_opt(CLAIM, &[&repo.tenant, &repo.project, &token])
-                .map_err(database)?;
-            row.map(|row| {
-                Ok(Claim {
-                    event: decode(scope, &row)?,
-                    token,
-                })
-            })
-            .transpose()
-        })
+        self.transaction(scope, |repo| repo.claim_event(scope, None))
     }
 
     fn consume(&self, claim: Claim) -> Result<Delivery> {
-        self.transaction(claim.event.scope, |repo| repo.receive(claim))
+        self.transaction(claim.event.scope, |repo| repo.receive(claim, None))
     }
 
     fn acknowledge(&self, claim: Claim) -> Result<()> {
-        self.transaction(claim.event.scope, |repo| {
-            repo.check_claim(claim)?;
-            let updated = repo
-                .tx
-                .execute(
-                    ACK,
-                    &[&repo.tenant, &repo.project, &claim.event.id, &claim.token],
-                )
-                .map_err(database)?;
-            if updated != 1 {
-                return Err(Code::PreconditionFailed);
-            }
-            Ok(())
-        })
+        self.transaction(claim.event.scope, |repo| repo.acknowledge(claim, None))
+    }
+}
+
+#[cfg(feature = "dev-model")]
+mod model {
+    use super::*;
+    use crate::model::{OPERATIONS, check, digest};
+
+    struct Model<'a>(&'a Pool);
+
+    impl Pool {
+        /// Filter before claiming. Recheck ownership under lock on each turn,
+        /// including claims acquired by another dispatcher before a restart.
+        pub fn model_outbox(&self) -> impl Outbox + '_ {
+            Model(self)
+        }
+    }
+
+    impl Model<'_> {
+        fn transaction<T>(
+            &self,
+            scope: Scope,
+            f: impl FnOnce(&mut Repository<'_>) -> Result<T>,
+        ) -> Result<T> {
+            self.0.transaction(scope, |r| {
+                if r.scheduler {
+                    return Err(Code::Forbidden);
+                }
+                f(r)
+            })
+        }
+    }
+
+    impl Outbox for Model<'_> {
+        fn claim(&self, scope: Scope) -> Result<Option<Claim>> {
+            self.transaction(scope, |r| {
+                let claim = r.claim_event(scope, Some((OPERATIONS, &digest())))?;
+                if let Some(c) = claim {
+                    check(&r.lock_current(c.event.operation)?.0)?;
+                }
+                Ok(claim)
+            })
+        }
+
+        fn consume(&self, claim: Claim) -> Result<Delivery> {
+            self.transaction(claim.event.scope, |r| r.receive(claim, Some(check)))
+        }
+
+        fn acknowledge(&self, claim: Claim) -> Result<()> {
+            self.transaction(claim.event.scope, |r| r.acknowledge(claim, Some(check)))
+        }
     }
 }

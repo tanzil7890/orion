@@ -3,6 +3,10 @@
 SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
     AND NOT has_schema_privilege(current_user, 'orion', 'CREATE')
     AND row_security_active('orion.sandboxes')
+    AND row_security_active('orion.sandbox_pages')
+    AND has_table_privilege('orion.sandbox_pages','SELECT')
+    AND has_column_privilege('orion.sandbox_pages','slot','INSERT')
+    AND has_column_privilege('orion.sandbox_pages','token','UPDATE')
     AND row_security_active('orion.sandbox_operations')
     AND row_security_active('orion.idempotency_keys')
     AND row_security_active('orion.operation_events')
@@ -29,7 +33,7 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
             OR has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER,REFERENCES')
             OR (c.relname IN ('organizations','projects') AND has_any_column_privilege(c.oid, 'SELECT'))
             OR (c.relname NOT IN ('sandboxes','sandbox_operations','idempotency_keys',
-                                  'operation_events','outbox','inbox')
+                                  'operation_events','outbox','inbox','sandbox_pages')
                 AND NOT ($1 AND c.relname IN ('placement_nodes','sandbox_leases'))
                 AND has_any_column_privilege(c.oid, 'INSERT,UPDATE'))
             OR EXISTS (
@@ -39,7 +43,9 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
                   AND (
                     c.relname = 'placement_nodes'
                     OR (c.relname = 'sandboxes' AND a.attname IN
-                        ('assigned_node_id','assigned_region','assignment_generation','runtime_backend'))
+                        ('assigned_node_id','assigned_region','assignment_generation','runtime_backend',
+                         'list_position','inserted_xid'))
+                    OR (c.relname = 'sandbox_pages' AND a.attname = 'token')
                     OR (c.relname = 'sandbox_leases' AND a.attname NOT IN
                         ('tenant_id','project_id','id','sandbox_id','operation_id','node_id',
                          'generation','fencing_token','cpu_millis','memory_mib','disk_mib','expires_at'))
@@ -57,6 +63,9 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
                     (c.relname = 'sandboxes' AND a.attname IN
                         ('status','desired_state','phase','generation','observed_generation',
                          'resource_version','updated_at','deleted_at'))
+                    OR (c.relname = 'sandbox_pages' AND a.attname IN
+                        ('token','actor','page_size','model_digest','last_position',
+                         'end_position','initial_snapshot','own_xid','expires_at'))
                     OR (c.relname = 'sandbox_operations' AND a.attname IN
                         ('state','error_code','updated_at'))
                     OR ($1 AND (

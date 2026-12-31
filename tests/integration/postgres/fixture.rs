@@ -69,7 +69,24 @@ impl Fixture {
         if version >= 4 {
             db.grant_scheduler();
         }
+        if version >= 6 {
+            db.grant_pages();
+        }
         db
+    }
+
+    pub fn grant_pages(&self) {
+        self.owner()
+            .batch_execute(&format!(
+                "GRANT SELECT,
+                INSERT (tenant_id,project_id,slot,actor,page_size,model_digest,last_position,
+                        end_position,initial_snapshot,own_xid,expires_at),
+                UPDATE (token,actor,page_size,model_digest,last_position,
+                        end_position,initial_snapshot,own_xid,expires_at)
+                ON orion.sandbox_pages TO {}",
+                self.name
+            ))
+            .unwrap();
     }
 
     pub fn grant_scheduler(&self) {

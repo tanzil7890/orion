@@ -3,6 +3,8 @@ use orion_domain::{OrganizationId, Scope};
 use std::{collections::BTreeMap, net::SocketAddrV4};
 
 pub struct Config {
+    #[cfg(feature = "dev-postgres")]
+    pub database: Option<postgres::Config>,
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
     pub flash: Option<bool>,
     pub address: SocketAddrV4,
@@ -48,26 +50,47 @@ fn parse(mut env: BTreeMap<String, String>) -> Result<Config, &'static str> {
         .ok_or("missing project")?
         .parse()
         .map_err(|_| "invalid project ID")?;
+    let runtime = env.remove("ORION__CONTROL__RUNTIME");
+    #[cfg(feature = "dev-postgres")]
+    let (org, database) = if runtime.as_deref() == Some("postgres-model") {
+        let org = env
+            .remove("ORION__CONTROL__ORG_ID")
+            .ok_or("missing organization")?
+            .parse()
+            .map_err(|_| "invalid organization ID")?;
+        let db = crate::persistent::database(&mut env)?;
+        (org, Some(db))
+    } else {
+        (OrganizationId::generate(), None)
+    };
+    #[cfg(not(feature = "dev-postgres"))]
+    let org = OrganizationId::generate();
+    match runtime.as_deref() {
+        None => {}
+        #[cfg(feature = "dev-postgres")]
+        Some("postgres-model") => {}
+        #[cfg(all(target_os = "linux", feature = "dev-flash"))]
+        Some("flash" | "flash-brokered") => {}
+        _ => return Err("unsupported runtime"),
+    }
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
-    let flash = match env.remove("ORION__CONTROL__RUNTIME").as_deref() {
-        None => None,
+    let flash = match runtime.as_deref() {
         Some("flash") => Some(false),
         Some("flash-brokered") => Some(true),
-        Some(_) => return Err("unsupported runtime"),
+        _ => None,
     };
     if !env.is_empty() {
         return Err("unknown Orion setting");
     }
     Ok(Config {
+        #[cfg(feature = "dev-postgres")]
+        database,
         #[cfg(all(target_os = "linux", feature = "dev-flash"))]
         flash,
         address,
         token,
         principal: Principal {
-            scope: Scope {
-                org: OrganizationId::generate(),
-                project,
-            },
+            scope: Scope { org, project },
             identity: 1,
         },
     })

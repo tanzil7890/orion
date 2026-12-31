@@ -7,7 +7,12 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+dev-model = ["dep:orion-runtime-fake", "dep:orion-runtime-api"]
+
 [dependencies]
+orion-runtime-fake = { workspace = true, optional = true }
+orion-runtime-api = { workspace = true, optional = true }
 orion-protocol = { workspace = true, features = ["activation"] }
 orion-application.workspace = true
 orion-eventing.workspace = true

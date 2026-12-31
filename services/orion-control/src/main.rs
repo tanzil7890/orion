@@ -2,6 +2,8 @@
 mod bootstrap;
 #[cfg(feature = "dev-fake")]
 mod config;
+#[cfg(feature = "dev-postgres")]
+mod persistent;
 #[cfg(feature = "dev-fake")]
 mod transport;
 #[cfg(all(feature = "dev-fake", not(debug_assertions)))]

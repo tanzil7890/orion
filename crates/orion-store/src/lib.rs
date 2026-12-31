@@ -3,10 +3,13 @@
 mod idempotency;
 mod leases;
 mod migration;
+#[cfg(feature = "dev-model")]
+pub mod model;
 mod models;
 pub mod nodes;
 mod operations;
 mod outbox;
+mod pages;
 mod placement;
 mod pool;
 mod repository;

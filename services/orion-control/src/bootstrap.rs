@@ -13,6 +13,8 @@ use std::{
 use tokio::{net::TcpListener, sync::Notify, task::JoinSet};
 
 pub struct App<B> {
+    #[cfg(feature = "dev-postgres")]
+    pub database: Option<crate::persistent::Worker>,
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
     pub flash: Option<orion_node::flash::Pool>,
     pub config: Config,
@@ -52,6 +54,23 @@ async fn serve_with<B: Backend + 'static>(
     backend: B,
     #[cfg(all(target_os = "linux", feature = "dev-flash"))] flash: Option<orion_node::flash::Pool>,
 ) -> Result<(), &'static str> {
+    #[cfg(feature = "dev-postgres")]
+    let database = match &config.database {
+        Some(db) => Some(
+            crate::persistent::Worker::open(db.clone(), config.principal.scope)
+                .await
+                .map_err(|_| "PostgreSQL model unavailable")?,
+        ),
+        None => None,
+    };
+    #[cfg(feature = "dev-postgres")]
+    let mode = if database.is_some() {
+        "postgres-model"
+    } else {
+        "development"
+    };
+    #[cfg(not(feature = "dev-postgres"))]
+    let mode = "development";
     let listener = TcpListener::bind(config.address)
         .await
         .map_err(|_| "cannot bind development address")?;
@@ -59,6 +78,8 @@ async fn serve_with<B: Backend + 'static>(
         .local_addr()
         .map_err(|_| "cannot read listener address")?;
     let app = Arc::new(App {
+        #[cfg(feature = "dev-postgres")]
+        database,
         config,
         store: Mutex::new(Control::new(backend)),
         #[cfg(all(target_os = "linux", feature = "dev-flash"))]
@@ -73,7 +94,7 @@ async fn serve_with<B: Backend + 'static>(
     tokio::pin!(interrupt);
     println!(
         "{}",
-        json!({"service":"orion-control","version":env!("CARGO_PKG_VERSION"),"trace_id":RequestId::generate(),"event":"listening","address":addr,"mode":"development"})
+        json!({"service":"orion-control","version":env!("CARGO_PKG_VERSION"),"trace_id":RequestId::generate(),"event":"listening","address":addr,"mode":mode})
     );
     loop {
         tokio::select! {
