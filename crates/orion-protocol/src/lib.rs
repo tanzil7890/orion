@@ -1,4 +1,6 @@
 //! Bounded local-only frames for the development fixture and the fixed Flash component.
+#[cfg(feature = "activation")]
+pub mod activation;
 #[cfg(target_os = "linux")]
 pub mod flash;
 mod framing;

@@ -2,13 +2,27 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 #[derive(PartialEq, Eq, Hash)]
-pub(super) struct Key {
+pub struct IdempotencyKey {
     principal: Principal,
     target: Option<SandboxId>,
     kind: Kind,
     key: String,
 }
-impl Key {
+impl IdempotencyKey {
+    /// One method and normalized route per kind, scoped to the typed target.
+    pub fn route(&self) -> (Kind, Option<SandboxId>) {
+        (self.kind, self.target)
+    }
+
+    /// The store binds the principal and route separately. Never persist
+    /// the caller's original retry key or its serialized request body.
+    pub fn digest(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"orion:idempotency-key:v1\0");
+        hash.update(self.key.as_bytes());
+        hash.finalize().into()
+    }
+
     pub fn for_action(
         principal: Principal,
         value: &str,

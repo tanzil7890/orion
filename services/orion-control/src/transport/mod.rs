@@ -208,7 +208,7 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
                 && (
                     wire.resource_limits.cpu_millis,
                     wire.resource_limits.memory_mib,
-                ) != (1000, 384)
+                ) != orion_runtime_api::FLASH_SLOT_LIMITS
             {
                 return Err(Code::UnsupportedCapability);
             }

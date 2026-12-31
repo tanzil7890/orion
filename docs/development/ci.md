@@ -17,10 +17,39 @@ CI also runs `just test-runner` on an unprivileged Linux runner and
 introduction has no previous schema on main. Later comparisons use the base
 commit. A deliberate deletion and a stale generated fixture must be rejected.
 The handbook progress checker compares the work list and handoff sections
-across the two filenames, including Milestone 5.
+across the two filenames, including Milestone 6.
+
+The Linux repository job runs `just test-postgres` separately. This uses
+the Ubuntu 24.04 PostgreSQL 16 binaries and creates a private cluster for
+the database integration suite. The ordinary workspace tests run the
+row decoder, request hash, placement, dispatcher and launcher tests without starting
+a database. The isolated suite also runs the
+[retry contracts](../../tests/contract/idempotency/postgres.rs),
+[delivery checks](../../tests/integration/postgres/delivery.rs) and
+[post-commit process exits](../../tests/chaos/control-restart/replay.rs).
+The [reservation suite](../../tests/integration/postgres/reservation.rs)
+races independent sessions across organizations. The
+[lease tests](../../tests/integration/postgres/placement.rs) force expiry
+before commit, including a renewal that spans the original deadline.
+The same private cluster runs the signed
+[heartbeat](../../tests/integration/postgres/heartbeat.rs) and
+[activation tests](../../tests/chaos/control-restart/reconcile.rs).
+They check a populated version 4 upgrade, scoped recovery scans, private
+socket framing, partitions, renewal loss and a process exit before the
+receipt commits. The child slot expires without a controller.
+The release exclusion checks cover both dev-reconcile libraries.
+The suite deliberately disconnects one client. A termination log in that test
+is expected. A failed test, unsupported toolchain or missing server fails CI.
 
 `just test-snapshot` runs the signed manifest, local storage, corruption,
 concurrency, cache integration and inspector suites on macOS and Linux.
+Keep the [process exit test](../../crates/orion-cas/tests/process_exit.rs)
+in its own integration binary. A push job saw one entry retained after
+the last reader closed. A child being spawned can briefly share an open
+file description until exec, even with close-on-exec set. Isolating the
+child avoids interference with the immediate eviction assertions in the
+[concurrent tests](../../crates/orion-cas/tests/concurrency.rs). All pin
+and capacity checks still run without retries.
 Linux additionally checks the image budget against the Flash transport.
 The workspace gate and hosted Mac run the portable suite without a VM
 or external key service. The three manual performance tests run separately
@@ -47,7 +76,7 @@ tests on newly provisioned, trusted GitHub-hosted VMs.
 ## Apple Silicon development checks
 
 The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
-and the named Milestone 4.1 and 5 work branches. Its Linux job audits both target graphs
+and the named Milestone 4.1, 5 and 6 work branches. Its Linux job audits both target graphs
 and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without

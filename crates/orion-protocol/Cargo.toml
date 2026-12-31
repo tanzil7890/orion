@@ -7,12 +7,17 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+activation = ["dep:orion-placement", "dep:ring"]
+
 [dependencies]
+orion-placement = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
 orion-domain.workspace = true
 orion-errors.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix.workspace = true

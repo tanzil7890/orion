@@ -46,7 +46,20 @@ impl Channel {
 #[cfg(unix)]
 impl Read for Channel {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.stream.set_read_timeout(Some(self.remaining()?))?;
+        let timeout = self.stream.set_read_timeout(Some(self.remaining()?));
+        // Darwin rejects SO_RCVTIMEO with EINVAL after the peer closes
+        // even when its final frame is still queued. Consume only bytes
+        // available now. Never fall back to an unbounded blocking read.
+        #[cfg(target_os = "macos")]
+        if timeout.as_ref().is_err_and(|error| {
+            error.raw_os_error() == Some(rustix::io::Errno::INVAL.raw_os_error())
+        }) {
+            self.remaining()?;
+            let (count, _) =
+                rustix::net::recv(&self.stream, buf, rustix::net::RecvFlags::DONTWAIT)?;
+            return Ok(count);
+        }
+        timeout?;
         self.stream.read(buf)
     }
 }

@@ -9,12 +9,17 @@ workspace = true
 
 [features]
 default = []
-dev-flash = ["dev-fake","dep:orion-node"]
+dev-flash = ["dev-fake","dep:orion-node","orion-node/dev-flash"]
+dev-reconcile = ["dep:orion-domain", "dep:orion-errors", "dep:orion-store",
+                 "dep:orion-protocol", "orion-protocol/activation", "dep:orion-placement"]
 dev-fake = ["dep:orion-runtime-api","dep:hyper","dep:hyper-util","dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+orion-store = { path = "../../crates/orion-store", version = "=0.1.0-dev", optional = true }
+orion-protocol = { workspace = true, optional = true }
+orion-placement = { workspace = true, optional = true }
 orion-runtime-api = { workspace = true, optional = true }
-orion-node = { path = "../orion-node", version = "=0.1.0-dev", features=["dev-flash"], optional=true }
+orion-node = { path = "../orion-node", version = "=0.1.0-dev", optional=true }
 orion-application = {workspace = true, optional = true}
 orion-domain = {workspace = true, optional = true}
 orion-errors = {workspace = true, optional = true}
@@ -27,3 +32,17 @@ serde = {workspace = true, optional = true}
 serde_json = {workspace = true, optional = true}
 hyper = { workspace = true, optional = true }
 hyper-util = { workspace = true, optional = true }
+
+[[test]]
+name = "reconcile"
+path = "../../tests/chaos/control-restart/reconcile.rs"
+required-features = ["dev-reconcile"]
+
+[dev-dependencies]
+postgres.workspace = true
+ring.workspace = true
+orion-node = { path = "../orion-node", version = "=0.1.0-dev", features = ["dev-reconcile"] }
+orion-runtime-api.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+uuid.workspace = true

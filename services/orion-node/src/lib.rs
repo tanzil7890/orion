@@ -3,3 +3,12 @@
 compile_error!("Flash qualification is unavailable in production builds");
 #[cfg(all(feature = "dev-flash", target_os = "linux"))]
 pub mod flash;
+
+#[cfg(all(feature = "dev-reconcile", not(debug_assertions)))]
+compile_error!("Activation qualification is unavailable in production builds");
+#[cfg(all(feature = "dev-reconcile", unix))]
+pub mod activation;
+#[cfg(all(feature = "dev-reconcile", unix))]
+mod heartbeat;
+#[cfg(all(feature = "dev-reconcile", unix))]
+mod registration;

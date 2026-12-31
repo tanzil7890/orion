@@ -15,6 +15,43 @@ runs formatting, lint, all development features, tests, docs and drift checks.
 for the separate network-dependent security gate. On Linux the additional
 process tests use nonprivileged development hosts.
 
+## PostgreSQL 16
+
+Only `just test-postgres` needs PostgreSQL server tools. On Apple Silicon
+install them if missing with `/opt/homebrew/bin/brew install postgresql@16`.
+On Ubuntu 24.04 the package is `postgresql-16`. Run the suite as an
+unprivileged user. No system service or existing database is required.
+
+```bash
+export PATH="$PWD/.orion/bin:$PATH"
+just test-postgres
+```
+
+The launcher selects `/opt/homebrew/opt/postgresql@16/bin` on the Mac and
+`/usr/lib/postgresql/16/bin` on Linux. If your tools are elsewhere, set
+`ORION_PG_BINDIR` to the absolute directory containing matching `initdb`,
+`postgres` and `pg_isready` binaries. A client-only installation lacks
+the server. The cluster uses a private temporary Unix socket and peer
+authentication. Avoid running it under sudo. See the
+[store contract and failure cases](../architecture/control-plane.md).
+The command runs the store, placement and dispatcher tests, a compatibility
+check for stored request hashes and the live database suite. Run
+`cargo test --locked -p orion-placement` for the pure admission and ranking
+tests alone. [Regional placement](../architecture/control-plane.md#regional-placement)
+uses approved inventory fixtures. The launcher then runs the
+[signed activation checks](../architecture/control-plane.md#signed-node-activation)
+in the same private cluster. Allow at least 20 seconds for real expiry
+and safe reclamation. The tests deliberately interrupt processes. They
+use temporary keys, protected socket pairs and an independently expiring
+child process. No guest code runs in that process.
+
+For a quick node check without a database run
+`cargo test --locked -p orion-node --lib --features dev-reconcile`.
+Run `just production-check` to verify the release exclusions.
+For corrupt journals, missed reports and expired callbacks, follow
+[the recovery procedure](../architecture/control-plane.md#drive-recovery).
+The loopback API retains its process-local state.
+
 ## Snapshot metadata and storage
 
 Run `just test-snapshot` on Linux or macOS. The tests create private temporary

@@ -2,7 +2,7 @@ name: Orion checks
 on:
   pull_request:
   push:
-    branches: [main, work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas]
+    branches: [main, work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres]
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,8 @@ jobs:
       - run: bash tools/ci/setup.sh
       - run: just bootstrap
       - run: just check
+      - name: Test tenant isolation and migrations on private PostgreSQL 16
+        run: just test-postgres
       - run: just test-runner
       - run: just production-check
       - run: just security

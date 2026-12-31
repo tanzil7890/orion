@@ -49,6 +49,13 @@ impl TryFrom<UncheckedLimits> for Limits {
     }
 }
 impl Limits {
+    pub fn cpu_millis(&self) -> u32 {
+        self.cpu_millis
+    }
+    pub fn memory_mib(&self) -> u32 {
+        self.memory_mib
+    }
+
     pub fn new(cpu_millis: u32, memory_mib: u32) -> Result<Self> {
         if !(1..=4000).contains(&cpu_millis) || !(16..=4096).contains(&memory_mib) {
             return Err(Code::InvalidArgument);

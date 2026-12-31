@@ -34,6 +34,9 @@ impl Registration {
     }
 }
 
+/// The qualified Linux Flash slot accounts for one CPU and 384 MiB.
+pub const FLASH_SLOT_LIMITS: (u32, u32) = (1000, 384);
+
 /// Fixed qualification component. A cold boot or a clone always starts from
 /// the same immutable, tenant-empty template.
 pub fn flash_registration() -> Registration {

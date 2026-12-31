@@ -20,7 +20,8 @@
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
-| 6–15 · Persistent control plane through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
+| 6 · Persistent control plane | Packages 24–27 verified for the development adapters | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
+| 7–15 · Regional edge through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -3397,6 +3398,32 @@ docs/adr/0015-content-addressed-local-cache.md
 
 ## Milestone 6 — Persistent Control Plane, Idempotency, Scheduler, and Reconciliation
 
+**In progress.** The [PostgreSQL 16 adapter](docs/architecture/control-plane.md)
+is verified separately from the in-memory API. Run `just test-postgres`.
+
+- [x] Steps 1–2 for current lifecycle metadata. Ordered schema migrations,
+  scoped foreign keys, typed columns, indexes, transactions, sandbox and
+  operation repositories. Migration tests preserve the preceding data and query shapes.
+- [x] Step 12 for these methods. Cross-organization and cross-project denial,
+  role restrictions, row policies and connection reuse.
+- [x] Package 24 fault checks. Concurrent writers, failed migrations,
+  rollback on a second write, lost sessions and stale observations.
+- [x] Package 25, steps 3–5. [Durable retries, operation journal and transactional outbox](docs/adr/0018-transactional-outbox.md).
+- [x] Steps 12–13 for the new repository methods. Scoped reads and writes,
+  conflicting retries, rollback at commit, process exit after two different
+  commits, duplicate delivery, expired claims and stale reconciliation.
+- [x] Package 26, steps 7–8 for qualified Flash creates. [Regional placement, resource reservations and fenced database leases](docs/adr/0029-regional-reservations.md).
+- [x] Steps 10 and 12–13 for the placement adapter. Concurrent multi-project
+  capacity tests, stale callback rejection, expiry and rollback of both fences.
+- [x] Package 27, step 6 and the Flash create and failed activation paths
+  of step 9. [Signed node enrollment, health reports and fenced activation](docs/adr/0027-node-recovery.md)
+  on a private channel with an independently expiring process fixture.
+- [x] Steps 10 and 12–13 for this adapter. [Restart, partitions, stale replies,
+  ambiguous renewals and scoped discovery](tests/chaos/control-restart/reconcile.rs).
+- [ ] Remaining Milestone 6 gates include live Linux runner renewal, HTTP
+  persistence and pagination, other lifecycle intents, fleet operation,
+  and recovery at every stage. Keep production serving disabled.
+
 ### Goal
 
 Replace in-memory authority with PostgreSQL-backed state, transactional operations, node registration, scheduling, and convergent reconciliation for one region.
@@ -3416,8 +3443,8 @@ tests/contract/idempotency/
 tests/chaos/control-restart/
 docs/architecture/control-plane.md
 docs/operations/database-failover.md
-docs/adr/0014-postgres-metadata-authority.md
-docs/adr/0015-transactional-outbox.md
+docs/adr/0017-postgres-metadata-authority.md
+docs/adr/0018-transactional-outbox.md
 ```
 
 ### Steps
@@ -3468,7 +3495,7 @@ tests/chaos/stream-reconnect/
 tests/performance/exec-dispatch/
 docs/architecture/data-plane-routing.md
 docs/operations/edge-drain.md
-docs/adr/0016-short-lived-route-tokens.md
+docs/adr/0019-short-lived-route-tokens.md
 ```
 
 ### Steps
@@ -3518,8 +3545,8 @@ tests/security/malicious-image/
 tests/compatibility/templates/
 docs/architecture/image-pipeline.md
 docs/security/supply-chain.md
-docs/adr/0017-oci-ingestion-and-orion-manifest.md
-docs/adr/0018-immutable-template-revisions.md
+docs/adr/0020-oci-ingestion-and-orion-manifest.md
+docs/adr/0021-immutable-template-revisions.md
 ```
 
 ### Steps
@@ -3566,8 +3593,8 @@ tests/chaos/volume-segment-loss/
 tests/performance/volume-barrier/
 docs/architecture/volumes.md
 docs/operations/volume-recovery.md
-docs/adr/0019-single-writer-volume-fencing.md
-docs/adr/0020-volume-durability-classes.md
+docs/adr/0022-single-writer-volume-fencing.md
+docs/adr/0023-volume-durability-classes.md
 ```
 
 ### Steps
@@ -3616,7 +3643,7 @@ tests/security/explore-jail/
 tests/performance/explore-activation/
 docs/compatibility/explore-profile.md
 docs/operations/explore-failure.md
-docs/adr/0021-explore-linux-backend.md
+docs/adr/0024-explore-linux-backend.md
 ```
 
 ### Steps
@@ -3681,7 +3708,7 @@ tests/compatibility/light-node/
 tests/compatibility/light-posix/
 tests/performance/light-activation/
 docs/compatibility/light-profile.md
-docs/adr/0022-light-experimental-gate.md
+docs/adr/0025-light-experimental-gate.md
 ```
 
 ### Steps
@@ -3739,7 +3766,7 @@ tests/e2e/cli/
 tests/e2e/preview-url/
 docs/api/sdk-behavior.md
 docs/api/retry-policy.md
-docs/adr/0023-supported-sdk-contract.md
+docs/adr/0026-supported-sdk-contract.md
 ```
 
 ### Steps
@@ -3798,7 +3825,7 @@ docs/operations/node-drain.md
 docs/operations/node-loss.md
 docs/operations/capacity-exhaustion.md
 docs/operations/artifact-store-outage.md
-docs/adr/0024-regional-failure-domains.md
+docs/adr/0027-regional-failure-domains.md
 ```
 
 ### Steps
@@ -3900,7 +3927,7 @@ docs/operations/global-routing.md
 tests/chaos/region-loss/
 tests/e2e/cross-region-policy/
 tests/performance/global-routing/
-docs/adr/0025-multi-region-authority.md
+docs/adr/0028-multi-region-authority.md
 ```
 
 ### Steps
@@ -4385,10 +4412,10 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 21b. **Physical Mac acceptance** — [real M3 VM lifetimes and measurements](docs/benchmarks/flash-apple.md).
 - [x] 22. **Snapshot manifest and local CAS** — [signed metadata, corrupt input, pin and eviction tests](docs/architecture/snapshot-format-v1.md).
 - [x] 23. **Encrypted snapshot round trip** — [development key provider and broker recovery](docs/adr/0016-one-use-encrypted-checkpoints.md).
-- [ ] 24. **PostgreSQL schema and repositories** — tenant scope tests.
-- [ ] 25. **Transactional operation/outbox** — crash/replay tests.
-- [ ] 26. **Single-region scheduler and reservations** — concurrency tests.
-- [ ] 27. **Node registration and activation reconciliation**.
+- [x] 24. **PostgreSQL schema and repositories** — [tenant, transaction and migration tests](docs/architecture/control-plane.md).
+- [x] 25. **Transactional operation/outbox** — [process exit and replay tests](tests/chaos/control-restart/replay.rs).
+- [x] 26. **Single-region scheduler and reservations** — [capacity races](tests/integration/postgres/reservation.rs) and [lease expiry](tests/integration/postgres/placement.rs) in the PostgreSQL adapter.
+- [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation) with [crash recovery](tests/chaos/control-restart/restart.rs).
 - [ ] 28. **Regional edge and route tokens**.
 - [ ] 29. **Exec streaming and reconnect**.
 - [ ] 30. **Image/template manifest and builder seed**.
@@ -4465,22 +4492,26 @@ Create these ADRs before implementation crosses the relevant boundary:
 | 0007 | Idempotent mutations and operation resources |
 | 0008 | One sandbox per untrusted runner process |
 | 0009 | Orion Flash version pinning and upgrade policy |
-| 0010 | Broker process and privilege boundaries |
-| 0011 | Host-mediated secrets and irreversible checkpoint taint for direct exposure |
-| 0012 | Versioned, encrypted, authenticated snapshots |
-| 0013 | Content-addressed local cache |
-| 0014 | PostgreSQL as control metadata authority |
-| 0015 | Transactional outbox and at-least-once events |
-| 0016 | Short-lived signed data-plane route tokens |
-| 0017 | OCI ingestion and Orion normalized image manifest |
-| 0018 | Immutable published template revisions |
-| 0019 | Single-writer volume fencing |
-| 0020 | Explicit volume durability classes |
-| 0021 | Orion Explore full-Linux compatibility backend |
-| 0022 | Orion Light experimental gate and conformance policy |
-| 0023 | Supported SDK behavior versus generated clients |
-| 0024 | Regional failure domains and node recovery |
-| 0025 | Multi-region authority and data residency |
+| 0010 | Flash qualification |
+| 0011 | Broker process and privilege boundaries |
+| 0012 | Secret exposure and checkpoint eligibility |
+| 0013 | Native Apple Silicon development |
+| 0014 | Versioned signed snapshots |
+| 0015 | Content-addressed local cache |
+| 0016 | One-use encrypted checkpoints |
+| 0017 | PostgreSQL as control metadata authority |
+| 0018 | Transactional outbox and at-least-once events |
+| 0019 | Short-lived signed data-plane route tokens |
+| 0020 | OCI ingestion and Orion normalized image manifest |
+| 0021 | Immutable published template revisions |
+| 0022 | Single-writer volume fencing |
+| 0023 | Explicit volume durability classes |
+| 0024 | Orion Explore full-Linux compatibility backend |
+| 0025 | Orion Light experimental gate and conformance policy |
+| 0026 | Supported SDK behavior versus generated clients |
+| 0027 | Regional failure domains and node recovery |
+| 0028 | Multi-region authority and data residency |
+| 0029 | [Regional reservations and control authority](docs/adr/0029-regional-reservations.md) |
 
 ---
 
@@ -4992,7 +5023,11 @@ not mark a production gate as passed.
 - [x] Milestone 4.1 acceptance. [Physical Apple M3 results](docs/benchmarks/flash-apple.md) and [reproduction instructions](docs/compatibility/flash-apple.md).
 - [x] Milestone 5 package 22. Signed checkpoint metadata, scoped local object storage and verified cache fills. Run `just test-snapshot`.
 - [x] Milestone 5 package 23. [Encrypted publication and one-use recovery](docs/development/implementation-status.md#milestone-5-handoff) on same-host Linux Flash v2.
-- [ ] Next, [package 24 in Milestone 6](docs/development/implementation-status.md#milestone-6-handoff). Add tenant-scoped PostgreSQL migrations and transactional repositories.
+- [x] Milestone 6 package 24. [PostgreSQL schema and scoped repositories](docs/adr/0017-postgres-metadata-authority.md). Run `just test-postgres`.
+- [x] Milestone 6 package 25. [Retry contracts](tests/contract/idempotency/postgres.rs) and [deduplicated local delivery](tests/integration/postgres/delivery.rs). Run `just test-postgres`.
+- [x] Milestone 6 package 26. [Placement decisions](crates/orion-placement/src) and [fenced ownership](crates/orion-store/src/leases.rs). Run `just test-postgres`.
+- [x] Milestone 6 package 27. [Registration](crates/orion-store/src/nodes.rs), [reconciliation](services/orion-control/src/wiring/reconcile.rs) and [node journal](services/orion-node/src/activation/journal.rs). Run `just test-postgres`.
+- [ ] Next, [finish the Milestone 6 exit checks](docs/development/implementation-status.md#milestone-6-handoff) before package 28. Qualify runner deadlines and broker proofs, remaining lifecycle operations and durable HTTP control.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

@@ -53,6 +53,11 @@ dev-fake:
 test-snapshot:
     cargo test --locked -p orion-artifacts -p orion-cas -p orion-crypto -p orion-snapshot -p snapshot-inspector
 
+# Disposable PostgreSQL 16 cluster. No network or system database.
+test-postgres:
+    cargo test --locked -p orion-store -p orion-eventing -p orion-placement --lib --tests
+    python3 tools/postgres.py
+
 test-contract:
     cargo build --locked -q -p orion-control --features dev-fake
     python3 tests/contract/http_test.py

@@ -116,22 +116,96 @@ release approval, license selection and repository enforcement remain open.
 
 ## Milestone 6 handoff
 
-**Package 24 is next. No database implementation has started.** The control
-process still owns an [in-memory resource map and outbox](../../crates/orion-application/src/lib.rs).
-Review [idempotency](../../crates/orion-application/src/idempotency.rs),
-[reconciliation](../../crates/orion-application/src/reconcile.rs),
-the [architecture](../../ARCHITECTURE.md), handbook sections 24 and 37.3,
-and the actual schema before adding persistence. Use the next available ADR
-numbers since 0014–0016 already describe snapshots.
+**Packages 24–27 are verified for the development adapters. Milestone 6 is
+in progress.** The starting revision is [83235a2](https://github.com/tanzil7890/orion/commit/83235a269cc77b721c625c8d08a1a6547cda6ed1).
+It includes the merged snapshot and dependency changes. The SHA-2 upgrade
+initially failed generated notice checks and required a new Linux host
+consumer lock. After regeneration the [merged KVM run](https://github.com/tanzil7890/orion/actions/runs/52714943407/job/163146110550)
+passed authenticated recovery, four corruption cases, cleanup and all
+21,000 lifecycle checks. Both guest image digests stayed pinned.
 
-1. Introduce tenant-scoped PostgreSQL migrations in `migrations/control`
-   and transactional repositories in `crates/orion-store`. Preserve
-   optimistic versions, generations, fences and pollable operations.
-2. Test fresh installation, upgrade from the preceding schema, tenant
-   isolation, conflicts and transaction rollback in `tests/integration/postgres`.
-   Package 25 owns durable operation events, idempotency and outbox replay.
-   Never replay an uncertain checkpoint delivery as a new activation.
-3. Retain `just test-snapshot`, `just test-mac`, `just security`, clean
-   release validation and both isolated Linux jobs. The Mac API remains
-   modeled. Durable control restart and migration across hosts require
-   separate qualification.
+- [x] [Initial schema and expansion](../../migrations/control) with scoped
+  foreign keys, migration checksums, concurrent installation and a
+  previous-schema fixture. Old reads and inserts survive expansion.
+- [x] [Transactional repositories](../../crates/orion-store/src/repository.rs)
+  persist validated metadata and pollable operations. Authorization is
+  supplied by the caller. See [ADR 0017](../adr/0017-postgres-metadata-authority.md)
+  and the [control metadata guide](../architecture/control-plane.md).
+- [x] For package 24, PostgreSQL 16.16 on the M3 passed four store unit tests and 17
+  [live integration tests](../../tests/integration/postgres) with
+  `just test-postgres`. The launcher also passed three Python tests.
+  Initial fault tests exposed a pending operation left behind on delete,
+  excessive database grants and a misclassified disconnect. Regression
+  tests cover all three, rollback after a failed second write, direct row
+  security, connection reuse and concurrent version conflicts.
+- [x] Package 25 extends [8688209](https://github.com/tanzil7890/orion/commit/8688209b66d4d3ebc4f63dd6fbc2019ce8c3a8c8)
+  with [durable retry keys](../../crates/orion-store/src/idempotency.rs),
+  [operation history](../../crates/orion-store/src/operations.rs) and
+  [database delivery](../../crates/orion-store/src/outbox.rs). Read
+  [ADR 0018](../adr/0018-transactional-outbox.md) before changing
+  transaction boundaries, lease deadlines or retry retention.
+- [x] On the M3, `just test-postgres` passed 10 portable checks and 36
+  live tests on PostgreSQL 16.16. The [restart tests](../../tests/chaos/control-restart/replay.rs)
+  exit after request commit and after consumer commit. A retry recovers
+  the same operation. Reclaiming an event produces one durable effect.
+  A deferred constraint failure leaves all writes rolled back. Review
+  identified a claim that could expire while waiting for a sandbox lock.
+  The [delivery tests](../../tests/integration/postgres/delivery.rs)
+  check expiry at the write, stale fences, scope, duplicate delivery,
+  cancellation and uncertain operations.
+- [x] Package 26 extends [f158f6c](https://github.com/tanzil7890/orion/commit/f158f6c9bbf8478cc26a6006202c28e54f43ef64)
+  with [pure placement](../../crates/orion-placement/src),
+  [shared capacity accounting](../../crates/orion-store/src/placement.rs)
+  and [scoped leases](../../crates/orion-store/src/leases.rs).
+  The HTTP admission check and scheduler share the qualified Linux Flash slot
+  limits. Read [ADR 0029](../adr/0029-regional-reservations.md) before
+  changing ownership or expiry.
+- [x] On the M3 with PostgreSQL 16.16, `just test-postgres` passed 18
+  portable checks and 59 live tests. [Concurrent reservations](../../tests/integration/postgres/reservation.rs)
+  proved one winner for the last CPU, memory, disk and slot allowance
+  across four sessions. A failed assignment rolled back both fences and
+  the capacity charge. Tests also cover project spread, drain, stale
+  observations, a populated version 3 upgrade and post-expiry cleanup.
+  Three regression cases first reproduced a renewal extending past the
+  original deadline, a phase-only failure that retained authority and
+  excess assignment-column insert grants. All three passed after fixes.
+- [x] Package 27 extends [b80f58b](https://github.com/tanzil7890/orion/commit/b80f58b763bb33fa0c1fce4332b7ba2606efe5be)
+  with [signed registration and heartbeat](../../crates/orion-store/src/nodes.rs),
+  [bounded activation](../../services/orion-node/src/activation.rs) and
+  [control reconciliation](../../services/orion-control/src/wiring/reconcile.rs).
+  See [ADR 0027](../adr/0027-node-recovery.md) for trust and expiry.
+- [x] PostgreSQL 16.16 on the M3 passed 18 portable checks, 68 live store
+  tests and nine [recovery tests](../../tests/chaos/control-restart/reconcile.rs).
+  The [exit test](../../tests/chaos/control-restart/restart.rs) interrupted
+  control and node after launch, found the same live child, verified one
+  dispatch, and reclaimed capacity after independent expiry and the margin.
+  This process fixture runs no guest code. The signed socket test caught
+  macOS rejecting a timeout option after peer close. The final frame now
+  drains nonblocking within the original deadline.
+- [x] Regression tests reproduced and verified fixes for heartbeat expiry
+  during a write, missed automatic Flash selection on restart and a dropped
+  renewal being mistaken for a confirmed extension. The
+  [migration tests](../../tests/integration/postgres/heartbeat.rs) keep
+  populated version 4 reservations separate from enrolled nodes.
+- [ ] The [HTTP process](../../crates/orion-application/src/lib.rs) still
+  uses its in-memory writer. Reconciliation currently covers Flash creates
+  on operator-enrolled inventory. Registration and scans are caller-driven.
+  Fleet transport, live VM lease changes and production failover remain open.
+
+### Next work package
+
+**Finish Milestone 6 before package 28.** Start with the fixed expiry in
+[Linux Flash sessions](../../services/orion-node/src/flash/session.rs),
+[command checks](../../crates/orion-protocol/src/flash.rs) and the
+[runner watchdog](../../services/orion-runner/src/flash/worker.rs).
+Qualify local stop and renewal with signed broker proofs, loss of
+connectivity, stale callbacks and process replacement on KVM. Keep
+the database off the ready execution path. Do not extend only the
+database timestamp or admit storage without independent fencing.
+
+Then qualify durable hibernate, resume, stop and delete, operation
+recovery at each stage, scoped HTTP persistence, optimistic concurrency
+and pagination. Preserve existing in-memory API behavior until cutover
+passes restart and outage tests. Run `just test-postgres`, `just test-mac`,
+`just test-snapshot`, security and release checks and both isolated Linux
+jobs. Package 28 introduces regional routing after these gates close.

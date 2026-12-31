@@ -2,7 +2,7 @@ name: Orion Apple Silicon
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas]
+    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres]
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,7 @@ jobs:
         run: |
           cargo test --locked -p orion-domain -p orion-state-machine -p orion-application -p orion-runtime-fake -p orion-control --features orion-control/dev-fake
           cargo test --locked -p orion-artifacts -p orion-cas -p orion-crypto -p orion-snapshot -p snapshot-inspector
+          cargo test --locked -p orion-store --lib
           cargo build --locked -p orion-control --features dev-fake
           python3 tests/contract/http_test.py
       - name: Resolve registry identity
