@@ -80,7 +80,13 @@ adds one-use heartbeat challenges, fenced commands and recovery after
 a lost receipt. The tests use a private PostgreSQL 16 cluster and a
 bounded child process that runs no guest code. See [setup](docs/development/local-development.md#postgresql-16)
 and the [repository contract](docs/architecture/control-plane.md).
-The development HTTP server continues to use its in-memory writer.
+Use `just dev-postgres` for a temporary PostgreSQL-backed HTTP lifecycle
+model. It supports durable request keys, version checks and scoped pagination.
+Stopping the demo removes its private cluster. For a retained database see
+[the development guide](docs/development/local-development.md#postgresql-http-model).
+`just dev-mac` keeps the original in-memory behavior. Neither model runs a VM.
+[Managed Linux Flash](docs/adr/0030-managed-flash-leases.md) has a separate
+signed renewal and stop path for ephemeral workers.
 
 ## Snapshot storage development
 

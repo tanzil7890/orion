@@ -192,11 +192,18 @@ probe failures or journal exhaustion. Preserve the journal and investigate
 the exact grant before replacing an agent. Never edit expiry timestamps
 in a live installation.
 
+Use `Reconciler::request_stop` with the exact enrolled lease and current
+resource version. Continue scanning and stepping after a restart.
+`delete_one_stopped` completes only explicit pending deletion after a
+confirmed stop on an eligible ephemeral node. A missing receipt retains
+authority pending inspection or safe expiry. The [managed Linux adapter](../adr/0030-managed-flash-leases.md)
+uses a separate signed broker channel and process handle.
+
 These are caller-driven development adapters. The
 [restart fixture](../../tests/chaos/control-restart/restart.rs) crashes
 the controller and node together while a bounded child holds a slot.
-It executes no guest code. VM execution, live broker renewal, background
-polling, encrypted resume and HTTP persistence have separate gates.
+It executes no guest code. The isolated KVM path, the PostgreSQL model worker and broker-owned
+checkpoint recovery have separate qualification tests.
 
 ## Verification and recovery
 
@@ -214,11 +221,15 @@ and ledger against the reviewed SQL. Do not edit digests, drop data or
 force a downgrade. If a commit outcome is unknown, inspect the durable
 record through an authorized connection. Do not redispatch uncertain work.
 
-The API still uses its [in-memory writer](../../crates/orion-application/src/lib.rs).
+The default development API uses the [in-memory writer](../../crates/orion-application/src/lib.rs).
+[The PostgreSQL model](../adr/0031-postgres-development-http.md) adds
+durable HTTP admission, scoped visibility, event delivery and bounded
+recovery. Its worker never owns a VM.
 The [process exit tests](../../tests/chaos/control-restart/replay.rs)
 exercise database recovery after request commit and consumer commit.
 The [capacity tests](../../tests/integration/postgres/reservation.rs)
 verify cross-project limits, while [the security suite](../../tests/integration/postgres/placement_security.rs)
 verifies role restrictions, prior-schema upgrade and row security.
-HTTP restart recovery and transfer of running writers remain open.
+See [database recovery](../operations/database-failover.md) before reconnecting.
+Automatic transfer of running writers remains disabled.
 The PostgreSQL adapter has no access to guest contents, snapshots or secrets.

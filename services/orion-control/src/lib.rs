@@ -1,4 +1,4 @@
-//! Opt-in adapters. The development HTTP service has its own in-memory writer.
+//! Opt-in adapters. Development HTTP selects the in-memory or PostgreSQL model explicitly.
 #[cfg(all(feature = "dev-reconcile", not(debug_assertions)))]
 compile_error!("Activation qualification is unavailable in production builds");
 #[cfg(feature = "dev-reconcile")]
