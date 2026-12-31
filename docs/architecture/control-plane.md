@@ -25,7 +25,7 @@ server and removes the temporary cluster on exit.
    the journal, queue and inbox only on the listed input columns. Database
    timestamps use defaults. Only the token, deadline and delivery time
    can change on an existing outbox row.
-   See the [test grants](../../tests/integration/postgres/main.rs) and
+   See the [test grants](../../tests/integration/postgres/fixture.rs) and
    [startup checks](../../crates/orion-store/src/role.sql). The service
    does not own any table. Never pass a privileged client or a session
    with an open transaction to the pool.
@@ -98,7 +98,7 @@ for the global capacity and private lease tables.
 
 Use separate inventory, scheduler and application sessions. Before opening
 an upgraded pool, replace any table-wide sandbox INSERT grant with the
-explicit column grants in [the fixture](../../tests/integration/postgres/main.rs).
+explicit column grants in [the fixture](../../tests/integration/postgres/fixture.rs).
 Only the scheduler role gets `UPDATE` on the two fences and assignment
 columns, and access to the counters and scoped leases. Opening either
 pool with the other role is an error.
@@ -133,12 +133,77 @@ The current adapter has no background sweeper, live hibernate, checkpoint
 resume or early handoff of a running writer. The API does not issue
 these leases to the Linux runner.
 
+## Signed node activation
+
+Run `just test-postgres` for the [registration tests](../../tests/integration/postgres/heartbeat.rs)
+and [end-to-end activation examples](../../tests/chaos/control-restart/reconcile.rs).
+The `dev-reconcile` libraries are excluded from release builds. See
+[ADR 0027](../adr/0027-node-recovery.md) for assumptions and recovery limits.
+
+### Provision and check a node
+
+Apply [migration 5](../../migrations/control/0005_node_authority.sql).
+Use the [restricted grants](../../tests/integration/postgres/fixture.rs).
+Add scheduler UPDATE on `pending_challenge`, `pending_until` and
+`renewal_due` only. The application role has no lease privileges.
+Keep registration separate from the scheduler. A node never receives
+a database connection. Keep development keys ephemeral and distinct.
+
+1. The trusted inventory owner calls `nodes::enroll` with the verified node
+   descriptor and pinned Ed25519 public key. Manual nodes remain on the
+   package 26 path. An enrolled node starts ineligible.
+2. Open one [agent](../../services/orion-node/src/activation.rs) with
+   the controller public key, a private mode-0700 journal directory and
+   a runner that enforces deadlines independently. A fresh self-test
+   must pass on every startup. Treat a corrupt journal as a quarantine.
+3. Use `nodes::challenge`, `Peer::report`, `Agent::serve_once` and
+   `nodes::heartbeat` to deliver and verify the signed health report on
+   a private socket. Complete it within five seconds. Poll more frequently
+   than the 15-second freshness window. Caller code supplies an authenticated
+   stream, absolute timeout and qualified local probe. Tests use socket
+   pairs and controlled probe results.
+4. Check `nodes::health`. Use `nodes::cordon` to prevent new assignments.
+   After clearing a cordon, wait for a healthy, non-draining report.
+   A missed heartbeat blocks admission. Call `nodes::confirm_loss` only
+   with independent operator evidence and after timeout. Do not reuse a
+   lost node identity.
+
+### Drive recovery
+
+Call `Repository::activations(after, limit)` on a scoped scheduler
+transaction with a limit of 1–64. Use the last operation ID as the next
+cursor. Restart the scan at the beginning after a full pass. Each
+[step](../../services/orion-control/src/wiring/reconcile.rs) rechecks
+the grant before acting. Supply trusted placement requirements and a
+private endpoint for the assigned node. Only Flash creates, including
+compatible automatic selection, are eligible. The first turn reserves
+capacity and issues one start. Later turns inspect an unresolved effect
+or renew a confirmed live assignment. The scheduler never calls the
+runner while a transaction is open.
+
+After timeout, repeat the scan. An unexpired command has up to three
+seconds to return its signed receipt. A late or mismatched receipt lacks
+authority. After an ambiguous renewal, a successful inspection schedules
+immediate renewal because the worker may still have the earlier deadline.
+A past operation success alone provides no fresh routing authority.
+Call `reap_one` until empty to release expired reservations after the
+safety interval. Alert on persistent uncertainty, expired grants, repeated
+probe failures or journal exhaustion. Preserve the journal and investigate
+the exact grant before replacing an agent. Never edit expiry timestamps
+in a live installation.
+
+These are caller-driven development adapters. The
+[restart fixture](../../tests/chaos/control-restart/restart.rs) crashes
+the controller and node together while a bounded child holds a slot.
+It executes no guest code. VM execution, live broker renewal, background
+polling, encrypted resume and HTTP persistence have separate gates.
+
 ## Verification and recovery
 
 The [lifecycle tests](../../tests/integration/postgres/lifecycle.rs)
 exercise concurrent updates, project boundaries, stale callbacks, pending
 cancellation, unknown outcomes and independent readback. The
-[database tests](../../tests/integration/postgres/main.rs) check forced
+[database tests](../../tests/integration/postgres/fixture.rs) check forced
 row security without application filters, excessive grants, migration
 compatibility, rollback and lost sessions. The disconnect test deliberately
 terminates one connection in its private cluster. PostgreSQL logs that
@@ -155,5 +220,5 @@ exercise database recovery after request commit and consumer commit.
 The [capacity tests](../../tests/integration/postgres/reservation.rs)
 verify cross-project limits, while [the security suite](../../tests/integration/postgres/placement_security.rs)
 verifies role restrictions, prior-schema upgrade and row security.
-Full API restart and remote node ownership transfer remain open.
+HTTP restart recovery and transfer of running writers remain open.
 The PostgreSQL adapter has no access to guest contents, snapshots or secrets.

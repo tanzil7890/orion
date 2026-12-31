@@ -55,7 +55,7 @@ pub(crate) fn uuid(id: impl std::fmt::Display) -> Result<Uuid> {
     let text = id.to_string();
     let (prefix, raw) = text.split_once('_').ok_or(Code::Internal)?;
     let value = Uuid::parse_str(raw).map_err(|_| Code::Internal)?;
-    if !matches!(prefix, "org" | "prj" | "sbx" | "op" | "nod")
+    if !matches!(prefix, "org" | "prj" | "sbx" | "op" | "nod" | "req")
         || value.get_variant() != Variant::RFC4122
         || value.get_version() != Some(Version::SortRand)
         || value.to_string() != raw

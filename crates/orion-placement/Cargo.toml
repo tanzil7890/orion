@@ -12,3 +12,4 @@ orion-domain.workspace = true
 orion-errors.workspace = true
 orion-runtime-api.workspace = true
 serde.workspace = true
+uuid = { workspace = true, features = ["serde"] }

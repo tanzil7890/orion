@@ -17,6 +17,9 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
         AND has_column_privilege('orion.sandbox_operations','fencing_token','UPDATE')
         AND has_column_privilege('orion.placement_nodes','used_slots','UPDATE')
         AND has_column_privilege('orion.sandbox_leases','id','INSERT')
+        AND has_column_privilege('orion.sandbox_leases','pending_challenge','UPDATE')
+        AND has_column_privilege('orion.sandbox_leases','pending_until','UPDATE')
+        AND has_column_privilege('orion.sandbox_leases','renewal_due','UPDATE')
     ))
     AND NOT EXISTS (
         SELECT FROM pg_class c
@@ -63,7 +66,7 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
                         OR (c.relname = 'sandbox_operations' AND a.attname = 'fencing_token')
                         OR (c.relname = 'placement_nodes' AND a.attname IN
                             ('used_cpu','used_memory','used_disk','used_slots'))
-                        OR (c.relname = 'sandbox_leases' AND a.attname IN ('expires_at','released_at'))
+                        OR (c.relname = 'sandbox_leases' AND a.attname IN ('expires_at','released_at','pending_challenge','pending_until','renewal_due'))
                     ))
                     OR (c.relname = 'outbox' AND a.attname IN
                         ('token','lease_until','delivered_at'))

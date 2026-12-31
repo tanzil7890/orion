@@ -126,3 +126,26 @@ fn credentials_and_deadlines() {
     ch.until(Instant::now());
     assert!(write_frame(&mut ch, &hello()).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn final_frame_survives_peer_close_without_extending_the_deadline() {
+    use std::{
+        io::{ErrorKind, Read, Write},
+        os::unix::net::UnixStream,
+        time::{Duration, Instant},
+    };
+    let (client, mut peer) = UnixStream::pair().unwrap();
+    peer.write_all(b"orion").unwrap();
+    drop(peer);
+    let mut channel = orion_protocol::Channel::new(client, Instant::now());
+    let mut body = [0; 5];
+    assert_eq!(
+        channel.read_exact(&mut body).unwrap_err().kind(),
+        ErrorKind::TimedOut
+    );
+    channel.until(Instant::now() + Duration::from_secs(1));
+    channel.read_exact(&mut body).unwrap();
+    assert_eq!(&body, b"orion");
+    assert_eq!(channel.read(&mut body).unwrap(), 0);
+}

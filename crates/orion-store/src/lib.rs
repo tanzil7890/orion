@@ -4,6 +4,7 @@ mod idempotency;
 mod leases;
 mod migration;
 mod models;
+pub mod nodes;
 mod operations;
 mod outbox;
 mod placement;

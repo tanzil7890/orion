@@ -30,3 +30,11 @@ flash = subprocess.run(
      "--features", "dev-flash"], text=True, capture_output=True)
 if flash.returncode == 0 or "Flash qualification is unavailable in production builds" not in flash.stderr:
     raise SystemExit("Missing or inconclusive Flash production exclusion check")
+
+for package in ("orion-control", "orion-node"):
+    reconcile = subprocess.run(
+        ["cargo", "check", "--locked", "--release", "-p", package, "--lib",
+         "--features", "dev-reconcile"], text=True, capture_output=True)
+    if (reconcile.returncode == 0 or
+            "Activation qualification is unavailable in production builds" not in reconcile.stderr):
+        raise SystemExit(f"Missing or inconclusive activation exclusion in {package}")

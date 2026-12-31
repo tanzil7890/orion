@@ -8,6 +8,7 @@ publish = false
 workspace = true
 
 [dependencies]
+orion-protocol = { workspace = true, features = ["activation"] }
 orion-application.workspace = true
 orion-eventing.workspace = true
 orion-domain.workspace = true

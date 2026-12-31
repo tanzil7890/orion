@@ -31,6 +31,13 @@ The [reservation suite](../../tests/integration/postgres/reservation.rs)
 races independent sessions across organizations. The
 [lease tests](../../tests/integration/postgres/placement.rs) force expiry
 before commit, including a renewal that spans the original deadline.
+The same private cluster runs the signed
+[heartbeat](../../tests/integration/postgres/heartbeat.rs) and
+[activation tests](../../tests/chaos/control-restart/reconcile.rs).
+They check a populated version 4 upgrade, scoped recovery scans, private
+socket framing, partitions, renewal loss and a process exit before the
+receipt commits. The child slot expires without a controller.
+The release exclusion checks cover both dev-reconcile libraries.
 The suite deliberately disconnects one client. A termination log in that test
 is expected. A failed test, unsupported toolchain or missing server fails CI.
 

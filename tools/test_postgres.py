@@ -59,5 +59,15 @@ class Launcher(unittest.TestCase):
                                     env=cluster.return_value.__enter__.return_value)
 
 
+    @patch.object(postgres.signal, "signal")
+    @patch.object(postgres, "cluster")
+    @patch.object(postgres.sp, "run")
+    def test_reconciler_runs_in_the_same_private_cluster(self, run, cluster, _signal):
+        run.side_effect = [subprocess.CompletedProcess([], status) for status in (0, 101)]
+        self.assertEqual(postgres.main(), 101)
+        run.assert_called_with(postgres.RECONCILE, cwd=postgres.ROOT,
+                               env=cluster.return_value.__enter__.return_value)
+
+
 if __name__ == "__main__":
     unittest.main()

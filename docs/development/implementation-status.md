@@ -116,7 +116,7 @@ release approval, license selection and repository enforcement remain open.
 
 ## Milestone 6 handoff
 
-**Packages 24–26 are verified for the PostgreSQL adapter. Milestone 6 is
+**Packages 24–27 are verified for the development adapters. Milestone 6 is
 in progress.** The starting revision is [83235a2](https://github.com/tanzil7890/orion/commit/83235a269cc77b721c625c8d08a1a6547cda6ed1).
 It includes the merged snapshot and dependency changes. The SHA-2 upgrade
 initially failed generated notice checks and required a new Linux host
@@ -169,23 +169,43 @@ passed authenticated recovery, four corruption cases, cleanup and all
   Three regression cases first reproduced a renewal extending past the
   original deadline, a phase-only failure that retained authority and
   excess assignment-column insert grants. All three passed after fixes.
-- [ ] The [HTTP control process](../../crates/orion-application/src/lib.rs)
-  still uses its in-memory writer. Database placement currently admits
-  new Flash creates against owner-verified inventory. Signed remote
-  registration, running-writer handoff, live snapshot resume, automatic
-  sweeping and full restart reconciliation remain open.
+- [x] Package 27 extends [b80f58b](https://github.com/tanzil7890/orion/commit/b80f58b763bb33fa0c1fce4332b7ba2606efe5be)
+  with [signed registration and heartbeat](../../crates/orion-store/src/nodes.rs),
+  [bounded activation](../../services/orion-node/src/activation.rs) and
+  [control reconciliation](../../services/orion-control/src/wiring/reconcile.rs).
+  See [ADR 0027](../adr/0027-node-recovery.md) for trust and expiry.
+- [x] PostgreSQL 16.16 on the M3 passed 18 portable checks, 68 live store
+  tests and nine [recovery tests](../../tests/chaos/control-restart/reconcile.rs).
+  The [exit test](../../tests/chaos/control-restart/restart.rs) interrupted
+  control and node after launch, found the same live child, verified one
+  dispatch, and reclaimed capacity after independent expiry and the margin.
+  This process fixture runs no guest code. The signed socket test caught
+  macOS rejecting a timeout option after peer close. The final frame now
+  drains nonblocking within the original deadline.
+- [x] Regression tests reproduced and verified fixes for heartbeat expiry
+  during a write, missed automatic Flash selection on restart and a dropped
+  renewal being mistaken for a confirmed extension. The
+  [migration tests](../../tests/integration/postgres/heartbeat.rs) keep
+  populated version 4 reservations separate from enrolled nodes.
+- [ ] The [HTTP process](../../crates/orion-application/src/lib.rs) still
+  uses its in-memory writer. Reconciliation currently covers Flash creates
+  on operator-enrolled inventory. Registration and scans are caller-driven.
+  Fleet transport, live VM lease changes and production failover remain open.
 
 ### Next work package
 
-**Package 27** connects desired state to node registration and activation
-reconciliation. Read handbook sections 13.4–13.6, 19 and 37.3, the
-[control guide](../architecture/control-plane.md#regional-placement)
-and [existing node](../../services/orion-node/src). Extend
-`services/orion-control/src/wiring/reconcile.rs` and the node's
-registration, heartbeat and journal paths. Verify signed admission,
-short conservative local deadlines, loss of connectivity, control and
-node restarts, late callbacks and recovery of uncertain effects. A
-delivery receipt grants no runner or volume access. Keep guest execution
-off the database path and leave unqualified capabilities disabled.
-Retain `just test-postgres`, `just test-mac`, `just test-snapshot`,
-security and release checks and both isolated Linux jobs.
+**Finish Milestone 6 before package 28.** Start with the fixed expiry in
+[Linux Flash sessions](../../services/orion-node/src/flash/session.rs),
+[command checks](../../crates/orion-protocol/src/flash.rs) and the
+[runner watchdog](../../services/orion-runner/src/flash/worker.rs).
+Qualify local stop and renewal with signed broker proofs, loss of
+connectivity, stale callbacks and process replacement on KVM. Keep
+the database off the ready execution path. Do not extend only the
+database timestamp or admit storage without independent fencing.
+
+Then qualify durable hibernate, resume, stop and delete, operation
+recovery at each stage, scoped HTTP persistence, optimistic concurrency
+and pagination. Preserve existing in-memory API behavior until cutover
+passes restart and outage tests. Run `just test-postgres`, `just test-mac`,
+`just test-snapshot`, security and release checks and both isolated Linux
+jobs. Package 28 introduces regional routing after these gates close.

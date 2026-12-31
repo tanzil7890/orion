@@ -12,6 +12,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 CARGO = ["cargo", "test", "--locked", "-p", "orion-store", "--test", "postgres",
          "--", "--ignored", "--test-threads=1"]
+RECONCILE = ["cargo", "test", "--locked", "-p", "orion-control", "--features", "dev-reconcile",
+             "--test", "reconcile", "--", "--ignored", "--test-threads=1"]
 
 
 def binaries():
@@ -81,7 +83,7 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     with cluster() as env:
         result = sp.run(CARGO, cwd=ROOT, env=env)
-        return result.returncode
+        return result.returncode or sp.run(RECONCILE, cwd=ROOT, env=env).returncode
 
 
 if __name__ == "__main__":

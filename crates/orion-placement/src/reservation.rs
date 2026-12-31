@@ -1,6 +1,20 @@
 use crate::Rejection;
+use orion_domain::{Fence, Generation, NodeId, OperationId, SandboxId};
 use orion_errors::{Code, Result};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lease {
+    pub id: Uuid,
+    pub operation: OperationId,
+    pub sandbox: SandboxId,
+    pub node: NodeId,
+    pub generation: Generation,
+    pub fence: Fence,
+    pub resources: Resources,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

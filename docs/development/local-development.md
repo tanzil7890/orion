@@ -38,9 +38,19 @@ The command runs the store, placement and dispatcher tests, a compatibility
 check for stored request hashes and the live database suite. Run
 `cargo test --locked -p orion-placement` for the pure admission and ranking
 tests alone. [Regional placement](../architecture/control-plane.md#regional-placement)
-uses inventory fixtures. It makes no node or guest calls. Two child processes
-deliberately exit after commit. A successful run verifies the replay and
-delivery results in a new process. The loopback API retains its process-local state.
+uses approved inventory fixtures. The launcher then runs the
+[signed activation checks](../architecture/control-plane.md#signed-node-activation)
+in the same private cluster. Allow at least 20 seconds for real expiry
+and safe reclamation. The tests deliberately interrupt processes. They
+use temporary keys, protected socket pairs and an independently expiring
+child process. No guest code runs in that process.
+
+For a quick node check without a database run
+`cargo test --locked -p orion-node --lib --features dev-reconcile`.
+Run `just production-check` to verify the release exclusions.
+For corrupt journals, missed reports and expired callbacks, follow
+[the recovery procedure](../architecture/control-plane.md#drive-recovery).
+The loopback API retains its process-local state.
 
 ## Snapshot metadata and storage
 

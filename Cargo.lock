@@ -665,12 +665,19 @@ dependencies = [
  "orion-domain",
  "orion-errors",
  "orion-node",
+ "orion-placement",
+ "orion-protocol",
  "orion-runtime-api",
  "orion-runtime-fake",
+ "orion-store",
+ "postgres",
+ "ring",
  "serde",
  "serde_json",
  "subtle",
+ "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -749,12 +756,15 @@ version = "0.1.0-dev"
 dependencies = [
  "orion-domain",
  "orion-errors",
+ "orion-placement",
  "orion-policy",
  "orion-protocol",
  "orion-runtime-api",
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]
@@ -765,6 +775,7 @@ dependencies = [
  "orion-errors",
  "orion-runtime-api",
  "serde",
+ "uuid",
 ]
 
 [[package]]
@@ -787,6 +798,8 @@ version = "0.1.0-dev"
 dependencies = [
  "orion-domain",
  "orion-errors",
+ "orion-placement",
+ "ring",
  "rustix",
  "serde",
  "serde_json",
@@ -875,6 +888,7 @@ dependencies = [
  "orion-errors",
  "orion-eventing",
  "orion-placement",
+ "orion-protocol",
  "orion-runtime-api",
  "orion-state-machine",
  "postgres",
@@ -1446,6 +1460,7 @@ checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

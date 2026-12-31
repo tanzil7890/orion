@@ -12,16 +12,8 @@ use orion_state_machine::{Event, Lifecycle};
 use postgres::Row;
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Lease {
-    pub id: Uuid,
-    pub operation: OperationId,
-    pub sandbox: SandboxId,
-    pub node: NodeId,
-    pub generation: Generation,
-    pub fence: Fence,
-    pub resources: Resources,
-}
+pub use orion_placement::Lease;
+mod activation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reservation {
@@ -101,6 +93,24 @@ impl Repository<'_> {
     /// Reserve only a new, admitted Flash create. Resume needs a separately
     /// qualified recovery path with proof of checkpoint and host identity.
     pub fn reserve(&mut self, id: OperationId, needs: &Requirements) -> Result<Reservation> {
+        self.place(id, needs, false)
+    }
+
+    /// Signed control requires a node with a pinned key.
+    pub fn reserve_enrolled(
+        &mut self,
+        id: OperationId,
+        needs: &Requirements,
+    ) -> Result<Reservation> {
+        self.place(id, needs, true)
+    }
+
+    fn place(
+        &mut self,
+        id: OperationId,
+        needs: &Requirements,
+        enrolled: bool,
+    ) -> Result<Reservation> {
         self.change(|r| {
             r.require_scheduler()?;
             let (sandbox, row) = r.lock_current(id)?;
@@ -119,7 +129,7 @@ impl Repository<'_> {
             if !Self::authorized(life, &row, &op)? {
                 return Err(Code::StaleFence);
             }
-            let (node, decision) = r.take_capacity(&sandbox, needs)?;
+            let (node, decision) = r.take_capacity(&sandbox, needs, enrolled)?;
             let lease = Lease {
                 id: Uuid::new_v4(),
                 operation: id,
@@ -282,10 +292,27 @@ impl Repository<'_> {
         Ok(self.current(id, false)?.lease)
     }
 
+    // A caller with the grant alone cannot bypass signed activation.
+    fn manual(&mut self, lease: Lease) -> Result<Current> {
+        let c = self.verify(lease)?;
+        if self
+            .tx
+            .query_opt(
+                "SELECT id FROM orion.placement_nodes WHERE id=$1 AND node_key IS NULL FOR UPDATE",
+                &[&uuid(lease.node)?],
+            )
+            .map_err(database)?
+            .is_none()
+        {
+            return Err(Code::Forbidden);
+        }
+        Ok(c)
+    }
+
     /// Renew from database time without changing generation, version or fence.
     pub fn renew(&mut self, lease: Lease) -> Result<u64> {
         self.change(|r| {
-            let c = r.verify(lease)?;
+            let c = r.manual(lease)?;
             if c.op.error.is_some() || matches!(c.op.state, State::Failed | State::Cancelled) {
                 return Err(Code::Conflict);
             }
@@ -314,7 +341,7 @@ impl Repository<'_> {
 
     pub fn observe_leased(&mut self, lease: Lease, phase: Phase, now: u64) -> Result<Lifecycle> {
         self.change(|r| {
-            let c = r.verify(lease)?;
+            let c = r.manual(lease)?;
             // A terminal failure needs a confirmed outcome and atomic
             // capacity release, never a standalone phase report.
             if c.op.state != State::Running || c.op.error.is_some() || phase == Phase::Failed {
@@ -332,7 +359,7 @@ impl Repository<'_> {
     /// uncertain outcome stays running and charged until inspected or expired.
     pub fn advance_leased(&mut self, lease: Lease, event: Event, now: u64) -> Result<Operation> {
         self.change(|r| {
-            let c = r.verify(lease)?;
+            let c = r.manual(lease)?;
             if event == Event::Dispatch {
                 // A drain can start after reservation. Serialize admission
                 // against operator changes before recording dispatch.

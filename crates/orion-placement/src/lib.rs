@@ -5,7 +5,7 @@ mod reservation;
 mod score;
 
 pub use filter::{Node, Rejection, Requirements, evaluate};
-pub use reservation::Resources;
+pub use reservation::{Lease, Resources};
 pub use score::{Decision, Factors, Hints};
 
 #[cfg(test)]
