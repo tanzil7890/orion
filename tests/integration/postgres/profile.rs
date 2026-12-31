@@ -12,6 +12,17 @@ pub fn spec() -> SandboxSpec {
     .unwrap()
 }
 
+pub fn script() -> SandboxSpec {
+    SandboxSpec::new(
+        RuntimeProfile::Flash,
+        "flash.v2".into(),
+        Limits::new(1000, 384).unwrap(),
+        vec![Capability::Script],
+        Labels::new(),
+    )
+    .unwrap()
+}
+
 pub fn node(capacity: Resources) -> Node {
     let mut capabilities = orion_runtime_api::flash_registration().capabilities;
     capabilities.insert(Capability::DurableCheckpoint);

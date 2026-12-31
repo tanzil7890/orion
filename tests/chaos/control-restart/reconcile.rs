@@ -1,5 +1,6 @@
 //! Process and transaction fault checks. Run via just test-postgres.
 #![cfg(unix)]
+mod checkpoint;
 #[path = "../../integration/postgres/fixture.rs"]
 mod fixture;
 #[path = "../../integration/postgres/profile.rs"]
@@ -43,7 +44,7 @@ struct Lab {
 
 impl Lab {
     fn new() -> Result<Self> {
-        Self::with_profile(profile::node(SLOT), profile::spec())
+        Self::with_profile(profile::node(SLOT), profile::script())
     }
     fn with_profile(node: Node, spec: SandboxSpec) -> Result<Self> {
         let db = Fixture::new();

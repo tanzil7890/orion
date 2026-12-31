@@ -101,15 +101,26 @@ impl Fixture {
                 generation,fencing_token,cpu_millis,memory_mib,disk_mib,expires_at),
                 UPDATE (expires_at,released_at) ON orion.sandbox_leases TO {0}_scheduler;",
             self.name)).unwrap();
-        if self
+        let version: i32 = self
             .owner()
             .query_one("SELECT max(version) FROM orion.schema_migrations", &[])
             .unwrap()
-            .get::<_, i32>(0)
-            >= 5
-        {
+            .get(0);
+        if version >= 5 {
             self.grant_receipts();
         }
+        if version >= 7 {
+            self.grant_checkpoints();
+        }
+    }
+    pub fn grant_checkpoints(&self) {
+        self.owner()
+            .batch_execute(&format!(
+                "GRANT INSERT(stored), UPDATE(retained_disk,checkpoint)
+                ON orion.sandbox_leases TO {}_scheduler",
+                self.name
+            ))
+            .unwrap();
     }
     pub fn grant_receipts(&self) {
         self.owner()

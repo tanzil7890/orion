@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 pub use orion_placement::Lease;
 mod activation;
+mod checkpoint;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reservation {
@@ -33,12 +34,12 @@ const TRANSFER: &str = "UPDATE orion.sandbox_operations
       AND state=1 AND generation=$5 AND fencing_token=$6";
 const ISSUE: &str = "INSERT INTO orion.sandbox_leases
     (tenant_id,project_id,id,operation_id,sandbox_id,node_id,generation,fencing_token,
-     cpu_millis,memory_mib,disk_mib,expires_at)
-    SELECT $1,$2,$3,$4,$5,n.id,$7,$8,$9,$10,$11,
+     cpu_millis,memory_mib,disk_mib,stored,expires_at)
+    SELECT $1,$2,$3,$4,$5,n.id,$7,$8,$9,$10,$11,$12,
            least(n.valid_until,clock_timestamp()+interval '30 seconds')
     FROM orion.placement_nodes n WHERE n.id=$6 AND n.valid_until>clock_timestamp()
     RETURNING floor(extract(epoch FROM expires_at)*1000)::bigint, expires_at";
-const LOOKUP: &str = "SELECT id,node_id,generation,fencing_token,cpu_millis,memory_mib,disk_mib,
+const LOOKUP: &str = "SELECT id,node_id,generation,fencing_token,cpu_millis,memory_mib,disk_mib,stored,
     expires_at, expires_at>clock_timestamp() AS live, expires_at+interval '5 seconds'<=clock_timestamp() AS reclaimable
     FROM orion.sandbox_leases WHERE tenant_id=$1 AND project_id=$2 AND sandbox_id=$3
     AND operation_id=$4 AND released_at IS NULL FOR UPDATE";
@@ -50,7 +51,14 @@ fn expiry(row: Row) -> Result<u64> {
         .map_err(|_| Code::Internal)
 }
 
+enum Disk {
+    Release,
+    Retain,
+    Checkpoint([u8; 32]),
+}
+
 struct Current {
+    stored: bool,
     lease: Lease,
     life: Lifecycle,
     row: Row,
@@ -90,8 +98,7 @@ impl Repository<'_> {
         Ok(())
     }
 
-    /// Reserve only a new, admitted Flash create. Resume needs a separately
-    /// qualified recovery path with proof of checkpoint and host identity.
+    /// Manual reservations never acquire storage or checkpoint authority.
     pub fn reserve(&mut self, id: OperationId, needs: &Requirements) -> Result<Reservation> {
         self.place(id, needs, false)
     }
@@ -116,11 +123,26 @@ impl Repository<'_> {
             let (sandbox, row) = r.lock_current(id)?;
             let op = models::operation(&row)?;
             let life = &sandbox.lifecycle;
-            if op.kind != Kind::Create || needs.snapshot_node.is_some() {
+            let stored = enrolled
+                && sandbox
+                    .spec
+                    .required()
+                    .contains(&Capability::DurableCheckpoint);
+            let required_phase = match op.kind {
+                Kind::Create => Phase::Pending,
+                Kind::Resume if stored => Phase::Resuming,
+                _ => return Err(Code::UnsupportedCapability),
+            };
+            if needs.snapshot_node.is_some()
+                || (stored
+                    && (needs.network_class != "none"
+                        || needs.storage_mib < orion_protocol::activation::STORED_DISK_MIB - 1
+                        || sandbox.spec.template() != "flash.v2"))
+            {
                 return Err(Code::UnsupportedCapability);
             }
             if op.state != State::Pending
-                || life.status.phase != Phase::Pending
+                || life.status.phase != required_phase
                 || life.desired_state != Desired::Running
                 || sandbox.assigned_node.is_some()
             {
@@ -129,7 +151,15 @@ impl Repository<'_> {
             if !Self::authorized(life, &row, &op)? {
                 return Err(Code::StaleFence);
             }
-            let (node, decision) = r.take_capacity(&sandbox, needs, enrolled)?;
+            let mut placement = needs.clone();
+            if op.kind == Kind::Resume {
+                placement.snapshot_node = Some(r.transfer_disk(life, needs)?);
+            } else if stored
+                && (life.metadata.generation != Generation::FIRST || life.fence != Fence::FIRST)
+            {
+                return Err(Code::StaleFence);
+            }
+            let (node, decision) = r.take_capacity(&sandbox, &placement, enrolled)?;
             let lease = Lease {
                 id: Uuid::new_v4(),
                 operation: id,
@@ -139,7 +169,7 @@ impl Repository<'_> {
                 fence: life.fence.next()?,
                 resources: decision.resources,
             };
-            let expires_ms = r.issue(lease, life.fence, &node.region)?;
+            let expires_ms = r.issue(lease, life.fence, &node.region, stored)?;
             Ok(Reservation {
                 lease,
                 expires_ms,
@@ -148,7 +178,7 @@ impl Repository<'_> {
         })
     }
 
-    fn issue(&mut self, l: Lease, old: Fence, region: &str) -> Result<u64> {
+    fn issue(&mut self, l: Lease, old: Fence, region: &str, stored: bool) -> Result<u64> {
         let generation = counter(l.generation.get())?;
         let fence = counter(l.fence.get())?;
         let prior = counter(old.get())?;
@@ -207,6 +237,7 @@ impl Repository<'_> {
                     &i64::from(qty.cpu_millis),
                     &i64::from(qty.memory_mib),
                     &i64::from(qty.disk_mib),
+                    &stored,
                 ],
             )
             .map_err(database)?
@@ -229,8 +260,8 @@ impl Repository<'_> {
         let op = models::operation(&row)?;
         let node = assigned_node.ok_or(Code::StaleFence)?;
         let generation = assignment_generation.ok_or(Code::StaleFence)?;
-        if life.desired_state == Desired::Stopped
-            && (op.kind != Kind::Create || op.state != State::Succeeded)
+        if !matches!(op.kind, Kind::Create | Kind::Resume)
+            || (life.desired_state != Desired::Running && op.state != State::Succeeded)
         {
             return Err(Code::StaleFence);
         }
@@ -279,6 +310,7 @@ impl Repository<'_> {
             self.guard(&grant)?;
         }
         Ok(Current {
+            stored: grant.try_get("stored").map_err(database)?,
             lease,
             life,
             row,
@@ -302,7 +334,7 @@ impl Repository<'_> {
     // A caller with the grant alone cannot bypass signed activation.
     fn manual(&mut self, lease: Lease) -> Result<Current> {
         let c = self.verify(lease)?;
-        if c.life.desired_state == Desired::Stopped {
+        if c.stored || c.life.desired_state != Desired::Running {
             return Err(Code::Forbidden);
         }
         if self
@@ -387,7 +419,7 @@ impl Repository<'_> {
                 if let Some(error) = next.error {
                     r.mark_failed(&c, error, now)?;
                 }
-                r.retire(lease)?;
+                r.retire(lease, Disk::Release)?;
             }
             Ok(next)
         })
@@ -408,10 +440,10 @@ impl Repository<'_> {
     pub fn release(&mut self, lease: Lease) -> Result<()> {
         self.change(|r| {
             let c = r.verify(lease)?;
-            if c.op.state != State::Pending {
+            if c.stored || c.op.state != State::Pending {
                 return Err(Code::Conflict);
             }
-            r.retire(lease)
+            r.retire(lease, Disk::Release)
         })
     }
 
@@ -453,22 +485,36 @@ impl Repository<'_> {
             if c.op.state == State::Running && c.op.error.is_none() {
                 r.apply(&c.life, &c.row, Event::Uncertain, now)?;
             }
-            if c.op.state != State::Pending {
+            // A higher fence cannot silently replay a one-use assignment.
+            if c.stored && c.op.state == State::Pending {
+                r.apply(&c.life, &c.row, Event::Cancel, now)?;
+            }
+            if c.life.desired_state == Desired::Hibernated {
+                r.capture_event(&c.life, Event::Uncertain, now)?;
+            }
+            if c.op.state != State::Pending || c.stored {
                 r.mark_failed(&c, Code::DeadlineExceeded, now)?;
             }
-            r.retire(c.lease)
+            let hold = c.stored && !(c.op.kind == Kind::Create && c.op.state == State::Pending);
+            r.retire(c.lease, if hold { Disk::Retain } else { Disk::Release })
         })
     }
 
-    fn retire(&mut self, l: Lease) -> Result<()> {
+    fn retire(&mut self, l: Lease, disk: Disk) -> Result<()> {
         let node = uuid(l.node)?;
         let qty = l.resources;
+        let retain = !matches!(disk, Disk::Release);
+        let checkpoint = match &disk {
+            Disk::Checkpoint(digest) => Some(&digest[..]),
+            _ => None,
+        };
         let released = self
             .tx
             .execute(
-                "UPDATE orion.sandbox_leases SET released_at=clock_timestamp()
+                "UPDATE orion.sandbox_leases SET released_at=clock_timestamp(),
+               retained_disk=$4,checkpoint=$5,pending_challenge=NULL,pending_until=NULL,renewal_due=false
             WHERE tenant_id=$1 AND project_id=$2 AND id=$3 AND released_at IS NULL",
-                &[&self.tenant, &self.project, &l.id],
+                &[&self.tenant, &self.project, &l.id,&retain,&checkpoint],
             )
             .map_err(database)?;
         let freed = self
@@ -481,7 +527,11 @@ impl Repository<'_> {
                     &node,
                     &i64::from(qty.cpu_millis),
                     &i64::from(qty.memory_mib),
-                    &i64::from(qty.disk_mib),
+                    &if retain {
+                        0i64
+                    } else {
+                        i64::from(qty.disk_mib)
+                    },
                 ],
             )
             .map_err(database)?;

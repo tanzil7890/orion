@@ -94,6 +94,10 @@ impl<'a> Repository<'a> {
             .map_err(database)?
             .ok_or(Code::NotFound)
     }
+    pub(crate) fn lock_sandbox(&mut self, id: SandboxId) -> Result<Sandbox> {
+        models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)
+    }
+
     pub fn get(&mut self, id: SandboxId) -> Result<Sandbox> {
         models::sandbox(&self.row(SANDBOX, uuid(id)?, false)?)
     }
@@ -101,7 +105,7 @@ impl<'a> Repository<'a> {
         models::operation(&self.row(OPERATION_COLUMNS, uuid(id)?, false)?)
     }
 
-    fn lock_operation(&mut self, id: OperationId) -> Result<Row> {
+    pub(crate) fn lock_operation(&mut self, id: OperationId) -> Result<Row> {
         self.row(OPERATION_COLUMNS, uuid(id)?, true)
     }
 
@@ -149,7 +153,12 @@ impl<'a> Repository<'a> {
         self.pending(operation, &initial, Kind::Create)
     }
 
-    fn pending(&mut self, id: OperationId, life: &Lifecycle, kind: Kind) -> Result<Operation> {
+    pub(crate) fn pending(
+        &mut self,
+        id: OperationId,
+        life: &Lifecycle,
+        kind: Kind,
+    ) -> Result<Operation> {
         let op = Operation::pending(id, life.metadata.id, kind, life.metadata.updated_at);
         let inserted = self
             .tx
@@ -193,8 +202,13 @@ impl<'a> Repository<'a> {
         expected: ResourceVersion,
         now: u64,
     ) -> Result<Operation> {
-        let sandbox = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?;
-        if sandbox.assigned_node.is_some() {
+        let sandbox = self.lock_sandbox(id)?;
+        // Managed work cannot be driven through the unleased lifecycle.
+        // Only a confirmed stop can admit a metadata deletion request.
+        if sandbox.assigned_node.is_some()
+            || (sandbox.assignment_generation.is_some()
+                && !(kind == Kind::Delete && sandbox.lifecycle.status.phase == Phase::Stopped))
+        {
             return Err(Code::Conflict);
         }
         let current = sandbox.lifecycle;
@@ -239,10 +253,8 @@ impl<'a> Repository<'a> {
         phase: Phase,
         now: u64,
     ) -> Result<Lifecycle> {
-        let sandbox = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?;
-        if sandbox.assigned_node.is_some()
-            || sandbox.assignment_generation == Some(sandbox.lifecycle.metadata.generation)
-        {
+        let sandbox = self.lock_sandbox(id)?;
+        if sandbox.assigned_node.is_some() || sandbox.assignment_generation.is_some() {
             return Err(Code::StaleFence);
         }
         let current = sandbox.lifecycle;
@@ -286,16 +298,14 @@ impl<'a> Repository<'a> {
     pub(crate) fn lock_current(&mut self, id: OperationId) -> Result<(Sandbox, Row)> {
         // Lock sandbox first, including when two transactions touch both tables.
         let sandbox = self.operation(id)?.resource_id;
-        let current = models::sandbox(&self.row(SANDBOX, uuid(sandbox)?, true)?)?;
+        let current = self.lock_sandbox(sandbox)?;
         let row = self.lock_operation(id)?;
         Ok((current, row))
     }
 
     pub fn advance(&mut self, id: OperationId, event: Event, now: u64) -> Result<Operation> {
         let (current, row) = self.lock_current(id)?;
-        if current.assigned_node.is_some()
-            || current.assignment_generation == Some(current.lifecycle.metadata.generation)
-        {
+        if current.assigned_node.is_some() || current.assignment_generation.is_some() {
             return Err(Code::StaleFence);
         }
         self.change(|repo| repo.apply(&current.lifecycle, &row, event, now))

@@ -1,7 +1,7 @@
 //! Withdrawal does not transfer authority to another generation of writer.
 use super::*;
 
-fn version(lab: &Lab) -> Result<ResourceVersion> {
+pub(super) fn version(lab: &Lab) -> Result<ResourceVersion> {
     lab.db.pool(1).transaction(lab.db.scope, |r| {
         Ok(r.get(lab.op.resource_id)?
             .lifecycle

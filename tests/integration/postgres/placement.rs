@@ -6,7 +6,7 @@ use super::reservation::{ONE, accounting};
 use orion_errors::Result;
 use orion_state_machine::Event;
 use orion_store::{Reservation, register_node};
-pub(super) use profile::{needs, node, spec};
+pub(super) use profile::{needs, node, script, spec};
 
 fn start(db: &Fixture) -> Result<(Pool, Reservation)> {
     let pool = db.scheduler(1);
