@@ -72,7 +72,10 @@ KVM. The release binary has no Flash serving mode.
 
 Run `just test-postgres` to test tenant-scoped transactions, migrations,
 concurrent lifecycle requests, durable retries and recovery after a process
-exits before responding or acknowledging delivery. Tests use a private
+exits before responding or acknowledging delivery. The suite also races
+projects for the last available node capacity and checks expiry and
+reassignment of [database leases](docs/architecture/control-plane.md#regional-placement).
+Tests use a private
 PostgreSQL 16 cluster. See [setup](docs/development/local-development.md#postgresql-16)
 and the [repository contract](docs/architecture/control-plane.md).
 The development HTTP server continues to use its in-memory writer.

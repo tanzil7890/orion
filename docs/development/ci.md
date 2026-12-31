@@ -22,12 +22,16 @@ across the two filenames, including Milestone 6.
 The Linux repository job runs `just test-postgres` separately. This uses
 the Ubuntu 24.04 PostgreSQL 16 binaries and creates a private cluster for
 the database integration suite. The ordinary workspace tests run the
-row decoder, request hash, dispatcher and launcher tests without starting
+row decoder, request hash, placement, dispatcher and launcher tests without starting
 a database. The isolated suite also runs the
 [retry contracts](../../tests/contract/idempotency/postgres.rs),
 [delivery checks](../../tests/integration/postgres/delivery.rs) and
 [post-commit process exits](../../tests/chaos/control-restart/replay.rs).
-It deliberately disconnects one client. A termination log in that test
+The [reservation suite](../../tests/integration/postgres/reservation.rs)
+races independent sessions across organizations. The
+[lease tests](../../tests/integration/postgres/placement.rs) force expiry
+before commit, including a renewal that spans the original deadline.
+The suite deliberately disconnects one client. A termination log in that test
 is expected. A failed test, unsupported toolchain or missing server fails CI.
 
 `just test-snapshot` runs the signed manifest, local storage, corruption,

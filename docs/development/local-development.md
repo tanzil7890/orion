@@ -34,8 +34,11 @@ The launcher selects `/opt/homebrew/opt/postgresql@16/bin` on the Mac and
 the server. The cluster uses a private temporary Unix socket and peer
 authentication. Avoid running it under sudo. See the
 [store contract and failure cases](../architecture/control-plane.md).
-The command runs the store and dispatcher tests, a compatibility check for
-stored request hashes and the live database suite. Two child processes
+The command runs the store, placement and dispatcher tests, a compatibility
+check for stored request hashes and the live database suite. Run
+`cargo test --locked -p orion-placement` for the pure admission and ranking
+tests alone. [Regional placement](../architecture/control-plane.md#regional-placement)
+uses inventory fixtures. It makes no node or guest calls. Two child processes
 deliberately exit after commit. A successful run verifies the replay and
 delivery results in a new process. The loopback API retains its process-local state.
 

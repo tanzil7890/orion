@@ -9,9 +9,11 @@ blocked=subprocess.run(["cargo","check","--locked","--release","-p","orion-contr
 if blocked.returncode==0 or "Model runtime is unavailable in production builds" not in blocked.stderr:
     raise SystemExit("Missing or inconclusive production exclusion check")
 
-for package in ["orion-domain", "orion-errors", "orion-state-machine", "orion-eventing"]:
+for package in ["orion-domain", "orion-errors", "orion-state-machine", "orion-eventing", "orion-placement"]:
     direct = subprocess.check_output(["cargo","tree","--locked","-p",package,"--depth","1","--prefix","none","-e","normal"],text=True)
     allowed = {package,"serde","uuid","orion-domain","orion-errors"}
+    if package == "orion-placement":
+        allowed.add("orion-runtime-api")
     unexpected = {line.split()[0] for line in direct.splitlines()} - allowed
     if unexpected:
         raise SystemExit(f"Unexpected {package} dependencies {unexpected}")
@@ -19,7 +21,7 @@ for package in ["orion-domain", "orion-errors", "orion-state-machine", "orion-ev
 for package in ["orion-control", "orion-node"]:
     tree = subprocess.check_output(
         ["cargo","tree","--locked","-p",package,"-e","normal"],text=True)
-    for dependency in ("orion-runtime-flash", "orion-crypto", "orion-snapshot", "orion-cas", "orion-store", "orion-eventing", "postgres v", "tokio-postgres v"):
+    for dependency in ("orion-runtime-flash", "orion-crypto", "orion-snapshot", "orion-cas", "orion-store", "orion-eventing", "orion-placement", "postgres v", "tokio-postgres v"):
         if dependency in tree:
             raise SystemExit(f"Development dependency {dependency} linked into {package}")
 

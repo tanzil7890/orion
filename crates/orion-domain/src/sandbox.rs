@@ -52,6 +52,9 @@ impl SandboxSpec {
     pub fn profile(&self) -> RuntimeProfile {
         self.profile
     }
+    pub fn limits(&self) -> &Limits {
+        &self.resource_limits
+    }
     pub fn template(&self) -> &str {
         &self.image_or_template_ref
     }

@@ -758,6 +758,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-placement"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-domain",
+ "orion-errors",
+ "orion-runtime-api",
+ "serde",
+]
+
+[[package]]
 name = "orion-policy"
 version = "0.1.0-dev"
 dependencies = [
@@ -864,6 +874,8 @@ dependencies = [
  "orion-domain",
  "orion-errors",
  "orion-eventing",
+ "orion-placement",
+ "orion-runtime-api",
  "orion-state-machine",
  "postgres",
  "serde",

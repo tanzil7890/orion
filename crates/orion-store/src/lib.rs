@@ -1,16 +1,20 @@
 //! Transactional metadata adapter. Its caller supplies an authenticated scope.
 //! No network execution or VM commands are issued under a database lock.
 mod idempotency;
+mod leases;
 mod migration;
 mod models;
 mod operations;
 mod outbox;
+mod placement;
 mod pool;
 mod repository;
 
+pub use leases::{Lease, Reservation};
 pub use migration::{LATEST, migrate, provision};
 pub use models::Sandbox;
 pub use operations::{Entry, Reason};
+pub use placement::register_node;
 pub use pool::Pool;
 pub use repository::Repository;
 

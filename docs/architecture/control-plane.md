@@ -19,7 +19,8 @@ server and removes the temporary cluster on exit.
    `Scope` with `provision`. Reusing a project under a different
    organization fails.
 2. Use a separate service role with schema usage, ledger read permission,
-   and SELECT, INSERT and limited column UPDATE on sandboxes and operations.
+   and SELECT plus limited column grants for sandbox insertion and updates.
+   Operations allow SELECT, INSERT and updates to state, error and timestamp.
    Grant read and insert access to scoped request keys. Allow inserts into
    the journal, queue and inbox only on the listed input columns. Database
    timestamps use defaults. Only the token, deadline and delivery time
@@ -87,6 +88,51 @@ expires. The inbox holds audit references and reconciliation notifications.
 A notification may already be stale when read. Revalidate ownership
 before acting. This adapter has no VM command or background poller.
 
+## Regional placement
+
+Run `cargo test --locked -p orion-placement` for admission and scoring,
+then `just test-postgres` for live concurrent reservations and expiry.
+See [ADR 0029](../adr/0029-regional-reservations.md) for the trust model
+and [migration 4](../../migrations/control/0004_placement_leases.sql)
+for the global capacity and private lease tables.
+
+Use separate inventory, scheduler and application sessions. Before opening
+an upgraded pool, replace any table-wide sandbox INSERT grant with the
+explicit column grants in [the fixture](../../tests/integration/postgres/main.rs).
+Only the scheduler role gets `UPDATE` on the two fences and assignment
+columns, and access to the counters and scoped leases. Opening either
+pool with the other role is an error.
+
+The [working examples](../../tests/integration/postgres/placement.rs)
+supply admitted inputs for a pending Flash create. The following calls
+use an approved node, dedicated sessions and an authorized scope.
+
+```rust
+orion_store::register_node(&mut owner, &node)?;
+let scheduler = orion_store::Pool::scheduler(sessions)?;
+let reserved = scheduler.transaction(scope, |r| r.reserve(operation.id, &needs))?;
+let lease = reserved.lease;
+let expires_ms = scheduler.transaction(scope, |r| r.renew(lease))?;
+scheduler.transaction(scope, |r| r.release(lease))?; // Unused reservation only
+```
+
+Inspect `reserved.decision.factors` for the ranking breakdown.
+After an ambiguous commit, recover the current grant with `assignment`
+before deciding whether to act. For managed generations, `advance_leased`
+and `observe_leased` check the operation, sandbox, node, lease ID, generation,
+fence, quantities and expiry. Activation failure requires a confirmed
+outcome. Report uncertainty when the effect cannot be established.
+
+An operator can refresh health, drain and scoring hints on the same
+verified node. Draining blocks reservation and new dispatch. Repeatedly
+call `reap_one` per authorized scope until it returns `None` to reclaim
+expired work after the five-second safety interval. A concurrent change
+can return `stale_fence`. Reinspect the grant. A completed create remains
+charged while its lease is live. New intents are refused while assigned.
+The current adapter has no background sweeper, live hibernate, checkpoint
+resume or early handoff of a running writer. The API does not issue
+these leases to the Linux runner.
+
 ## Verification and recovery
 
 The [lifecycle tests](../../tests/integration/postgres/lifecycle.rs)
@@ -106,5 +152,8 @@ record through an authorized connection. Do not redispatch uncertain work.
 The API still uses its [in-memory writer](../../crates/orion-application/src/lib.rs).
 The [process exit tests](../../tests/chaos/control-restart/replay.rs)
 exercise database recovery after request commit and consumer commit.
-Full API restart, scheduling and ownership transfer remain open.
+The [capacity tests](../../tests/integration/postgres/reservation.rs)
+verify cross-project limits, while [the security suite](../../tests/integration/postgres/placement_security.rs)
+verifies role restrictions, prior-schema upgrade and row security.
+Full API restart and remote node ownership transfer remain open.
 The PostgreSQL adapter has no access to guest contents, snapshots or secrets.

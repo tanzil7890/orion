@@ -8,6 +8,7 @@ const STEPS: &[&str] = &[
     include_str!("../../../migrations/control/0001_control.sql"),
     include_str!("../../../migrations/control/0002_placement.sql"),
     include_str!("../../../migrations/control/0003_events.sql"),
+    include_str!("../../../migrations/control/0004_placement_leases.sql"),
 ];
 pub const LATEST: usize = STEPS.len();
 

@@ -9,7 +9,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 // Use only the v2 columns. A current repository would require newer migrations.
-fn seed_v2(owner: &mut Client, completed: bool) -> (Uuid, Operation) {
+pub(super) fn seed_v2(owner: &mut Client, completed: bool) -> (Uuid, Operation) {
     let sandbox = Uuid::now_v7();
     let id = Uuid::now_v7();
     let (name, phase, observed, version, state) = if completed {

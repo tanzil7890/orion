@@ -9,7 +9,7 @@ use postgres::{Row, Transaction};
 use uuid::Uuid;
 
 const SANDBOX: &str = "SELECT id,spec,status,desired_state,phase,generation,observed_generation,
-    resource_version,fencing_token,runtime_profile,template_digest,
+    resource_version,fencing_token,runtime_profile,template_digest,assigned_node_id,assignment_generation,
     (extract(epoch FROM created_at)*1000)::bigint AS created_ms,
     (extract(epoch FROM updated_at)*1000)::bigint AS updated_ms,
     (extract(epoch FROM deleted_at)*1000)::bigint AS deleted_ms
@@ -58,15 +58,19 @@ pub struct Repository<'a> {
     pub(crate) failure: Option<Code>,
     pub(crate) tenant: Uuid,
     pub(crate) project: Uuid,
+    pub(crate) scheduler: bool,
+    pub(crate) deadline: Option<std::time::SystemTime>,
 }
 
 impl<'a> Repository<'a> {
-    pub(crate) fn new(tx: Transaction<'a>, tenant: Uuid, project: Uuid) -> Self {
+    pub(crate) fn new(tx: Transaction<'a>, tenant: Uuid, project: Uuid, scheduler: bool) -> Self {
         Self {
             tx,
             failure: None,
             tenant,
             project,
+            scheduler,
+            deadline: None,
         }
     }
     // A caller catching a failed multi-statement mutation cannot accidentally
@@ -194,7 +198,11 @@ impl<'a> Repository<'a> {
         expected: ResourceVersion,
         now: u64,
     ) -> Result<Operation> {
-        let current = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?.lifecycle;
+        let sandbox = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?;
+        if sandbox.assigned_node.is_some() {
+            return Err(Code::Conflict);
+        }
+        let current = sandbox.lifecycle;
         let next = current.request(kind, expected, now)?;
         self.change(|repo| {
             // A delete can preempt a pending create. An already dispatched
@@ -236,7 +244,11 @@ impl<'a> Repository<'a> {
         phase: Phase,
         now: u64,
     ) -> Result<Lifecycle> {
-        let current = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?.lifecycle;
+        let sandbox = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?;
+        if sandbox.assignment_generation == Some(sandbox.lifecycle.metadata.generation) {
+            return Err(Code::StaleFence);
+        }
+        let current = sandbox.lifecycle;
         let next = current.observe(generation, fence, phase, now)?;
         if next != current {
             self.save(&current, &next)?
@@ -244,7 +256,7 @@ impl<'a> Repository<'a> {
         Ok(next)
     }
 
-    fn save(&mut self, old: &Lifecycle, next: &Lifecycle) -> Result<()> {
+    pub(crate) fn save(&mut self, old: &Lifecycle, next: &Lifecycle) -> Result<()> {
         let meta = &next.metadata;
         let changed = self
             .tx
@@ -274,17 +286,20 @@ impl<'a> Repository<'a> {
         Ok(())
     }
 
-    pub(crate) fn lock_current(&mut self, id: OperationId) -> Result<(Lifecycle, Row)> {
+    pub(crate) fn lock_current(&mut self, id: OperationId) -> Result<(Sandbox, Row)> {
         // Lock sandbox first, including when two transactions touch both tables.
         let sandbox = self.operation(id)?.resource_id;
-        let current = models::sandbox(&self.row(SANDBOX, uuid(sandbox)?, true)?)?.lifecycle;
+        let current = models::sandbox(&self.row(SANDBOX, uuid(sandbox)?, true)?)?;
         let row = self.lock_operation(id)?;
         Ok((current, row))
     }
 
     pub fn advance(&mut self, id: OperationId, event: Event, now: u64) -> Result<Operation> {
         let (current, row) = self.lock_current(id)?;
-        self.change(|repo| repo.apply(&current, &row, event, now))
+        if current.assignment_generation == Some(current.lifecycle.metadata.generation) {
+            return Err(Code::StaleFence);
+        }
+        self.change(|repo| repo.apply(&current.lifecycle, &row, event, now))
     }
 
     pub(crate) fn authorized(current: &Lifecycle, row: &Row, op: &Operation) -> Result<bool> {
@@ -295,7 +310,7 @@ impl<'a> Repository<'a> {
                 == counter(current.fence.get())?)
     }
 
-    fn apply(
+    pub(crate) fn apply(
         &mut self,
         current: &Lifecycle,
         row: &Row,

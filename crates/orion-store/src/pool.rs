@@ -6,10 +6,22 @@ use std::sync::{Mutex, TryLockError};
 
 /// A small, fixed set of dedicated blocking connections. The caller selects
 /// transport and credentials. Saturation never queues an unbounded request.
-pub struct Pool(Vec<Mutex<Client>>);
+pub struct Pool {
+    slots: Vec<Mutex<Client>>,
+    scheduler: bool,
+}
 
 impl Pool {
-    pub fn new(mut clients: Vec<Client>) -> Result<Self> {
+    pub fn new(clients: Vec<Client>) -> Result<Self> {
+        Self::open(clients, false)
+    }
+
+    /// Dedicated scheduler sessions. Never grant these privileges to API workers.
+    pub fn scheduler(clients: Vec<Client>) -> Result<Self> {
+        Self::open(clients, true)
+    }
+
+    fn open(mut clients: Vec<Client>, scheduler: bool) -> Result<Self> {
         if !(1..=32).contains(&clients.len()) {
             return Err(Code::InvalidArgument);
         }
@@ -22,7 +34,7 @@ impl Pool {
                 .map_err(database)?;
             crate::migration::check(client)?;
             let ok: bool = client
-                .query_one(include_str!("role.sql"), &[])
+                .query_one(include_str!("role.sql"), &[&scheduler])
                 .map_err(database)?
                 .try_get(0)
                 .map_err(database)?;
@@ -30,7 +42,10 @@ impl Pool {
                 return Err(Code::Forbidden);
             }
         }
-        Ok(Self(clients.into_iter().map(Mutex::new).collect()))
+        Ok(Self {
+            slots: clients.into_iter().map(Mutex::new).collect(),
+            scheduler,
+        })
     }
 
     /// The repository borrows this transaction and cannot escape its scope.
@@ -41,7 +56,7 @@ impl Pool {
         f: impl FnOnce(&mut Repository<'_>) -> Result<T>,
     ) -> Result<T> {
         let mut unavailable = false;
-        for slot in &self.0 {
+        for slot in &self.slots {
             let mut client = match slot.try_lock() {
                 Ok(c) if !c.is_closed() => c,
                 Err(TryLockError::WouldBlock) => continue,
@@ -66,13 +81,14 @@ impl Pool {
                 &[&tenant.to_string(), &project.to_string()],
             )
             .map_err(database)?;
-            let mut repo = Repository::new(tx, tenant, project);
+            let mut repo = Repository::new(tx, tenant, project, self.scheduler);
             let result = f(&mut repo);
             match repo.failure.map_or(result, Err) {
                 Ok(value) => {
                     // COMMIT on an aborted PostgreSQL transaction can report
                     // ROLLBACK as success if a caller caught the query error.
                     repo.tx.simple_query("SELECT 1").map_err(database)?;
+                    repo.check_deadlines()?;
                     repo.tx.commit().map_err(commit)?;
                     return Ok(value);
                 }

@@ -116,7 +116,7 @@ release approval, license selection and repository enforcement remain open.
 
 ## Milestone 6 handoff
 
-**Packages 24 and 25 are verified for the PostgreSQL adapter. Milestone 6 is
+**Packages 24–26 are verified for the PostgreSQL adapter. Milestone 6 is
 in progress.** The starting revision is [83235a2](https://github.com/tanzil7890/orion/commit/83235a269cc77b721c625c8d08a1a6547cda6ed1).
 It includes the merged snapshot and dependency changes. The SHA-2 upgrade
 initially failed generated notice checks and required a new Linux host
@@ -153,20 +153,39 @@ passed authenticated recovery, four corruption cases, cleanup and all
   The [delivery tests](../../tests/integration/postgres/delivery.rs)
   check expiry at the write, stale fences, scope, duplicate delivery,
   cancellation and uncertain operations.
+- [x] Package 26 extends [f158f6c](https://github.com/tanzil7890/orion/commit/f158f6c9bbf8478cc26a6006202c28e54f43ef64)
+  with [pure placement](../../crates/orion-placement/src),
+  [shared capacity accounting](../../crates/orion-store/src/placement.rs)
+  and [scoped leases](../../crates/orion-store/src/leases.rs).
+  The HTTP admission check and scheduler share the qualified Linux Flash slot
+  limits. Read [ADR 0029](../adr/0029-regional-reservations.md) before
+  changing ownership or expiry.
+- [x] On the M3 with PostgreSQL 16.16, `just test-postgres` passed 18
+  portable checks and 59 live tests. [Concurrent reservations](../../tests/integration/postgres/reservation.rs)
+  proved one winner for the last CPU, memory, disk and slot allowance
+  across four sessions. A failed assignment rolled back both fences and
+  the capacity charge. Tests also cover project spread, drain, stale
+  observations, a populated version 3 upgrade and post-expiry cleanup.
+  Three regression cases first reproduced a renewal extending past the
+  original deadline, a phase-only failure that retained authority and
+  excess assignment-column insert grants. All three passed after fixes.
 - [ ] The [HTTP control process](../../crates/orion-application/src/lib.rs)
-  still uses its in-memory writer. No database access was added to runtime
-  execution. Persistent control restart and ownership transfer remain open.
+  still uses its in-memory writer. Database placement currently admits
+  new Flash creates against owner-verified inventory. Signed remote
+  registration, running-writer handoff, live snapshot resume, automatic
+  sweeping and full restart reconciliation remain open.
 
 ### Next work package
 
-**Package 26** adds single-region placement, reservations and fenced leases.
-Read handbook sections 13.4 and 37.3, the [placement expansion](../../migrations/control/0002_placement.sql),
-[reducer](../../crates/orion-state-machine/src) and
-[repository](../../crates/orion-store/src/repository.rs). Keep filters
-and scoring pure in `crates/orion-placement`. Append a migration and
-add `crates/orion-store/src/leases.rs`. Prove that competing reservations
-cannot exceed memory or slots, that fencing increments atomically and
-that expired authority cannot mutate resources. A delivery token grants
-no node ownership. Keep HTTP cutover and full control/node restart
-qualification separate. Retain `just test-postgres`, `just test-mac`,
-`just test-snapshot`, security and release checks and both isolated Linux jobs.
+**Package 27** connects desired state to node registration and activation
+reconciliation. Read handbook sections 13.4–13.6, 19 and 37.3, the
+[control guide](../architecture/control-plane.md#regional-placement)
+and [existing node](../../services/orion-node/src). Extend
+`services/orion-control/src/wiring/reconcile.rs` and the node's
+registration, heartbeat and journal paths. Verify signed admission,
+short conservative local deadlines, loss of connectivity, control and
+node restarts, late callbacks and recovery of uncertain effects. A
+delivery receipt grants no runner or volume access. Keep guest execution
+off the database path and leave unqualified capabilities disabled.
+Retain `just test-postgres`, `just test-mac`, `just test-snapshot`,
+security and release checks and both isolated Linux jobs.

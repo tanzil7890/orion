@@ -12,6 +12,8 @@ pub struct Sandbox {
     pub spec: SandboxSpec,
     pub lifecycle: Lifecycle,
     pub template_digest: [u8; 32],
+    pub assigned_node: Option<NodeId>,
+    pub assignment_generation: Option<Generation>,
 }
 
 // SQL codes are part of the schema. Never cast Rust enum discriminants.
@@ -187,7 +189,20 @@ pub(crate) fn sandbox(row: &Row) -> Result<Sandbox> {
         field(row, "observed_generation")?,
         &metadata,
     )?;
+    let assigned_node = field::<Option<Uuid>>(row, "assigned_node_id")?
+        .map(|id| format!("nod_{id}").parse())
+        .transpose()
+        .map_err(|_| Code::Internal)?;
+    let assignment_generation = field::<Option<i64>>(row, "assignment_generation")?
+        .map(|n| Generation::new(unsigned(n)?))
+        .transpose()
+        .map_err(|_| Code::Internal)?;
+    if assigned_node.is_some() && assignment_generation != Some(metadata.generation) {
+        return Err(Code::PreconditionFailed);
+    }
     Ok(Sandbox {
+        assigned_node,
+        assignment_generation,
         spec: read_spec(
             field(row, "spec")?,
             read_profile(field(row, "runtime_profile")?)?,

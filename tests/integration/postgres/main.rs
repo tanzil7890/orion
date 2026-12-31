@@ -3,8 +3,11 @@ mod delivery;
 #[path = "../../contract/idempotency/postgres.rs"]
 mod idempotency;
 mod lifecycle;
+mod placement;
+mod placement_security;
 #[path = "../../chaos/control-restart/replay.rs"]
 mod replay;
+mod reservation;
 mod upgrade;
 use orion_domain::*;
 use orion_errors::Code;
@@ -64,15 +67,45 @@ impl Fixture {
         c.batch_execute(&format!("CREATE ROLE {role} NOLOGIN;
             GRANT USAGE ON SCHEMA orion TO {role};
             GRANT SELECT ON orion.schema_migrations TO {role};
-            GRANT SELECT, INSERT, UPDATE (status,desired_state,phase,generation,observed_generation,resource_version,updated_at,deleted_at)
+            GRANT SELECT, INSERT (tenant_id,project_id,id,spec,status,desired_state,phase,
+                generation,observed_generation,resource_version,fencing_token,runtime_profile,
+                template_digest,created_at,updated_at),
+                UPDATE (status,desired_state,phase,generation,observed_generation,resource_version,updated_at,deleted_at)
                 ON orion.sandboxes TO {role};
             GRANT SELECT, INSERT, UPDATE (state,error_code,updated_at)
                 ON orion.sandbox_operations TO {role};")).unwrap();
         if version >= 3 {
             db.grant_events();
         }
+        if version >= 4 {
+            db.grant_scheduler();
+        }
         db
     }
+
+    fn grant_scheduler(&self) {
+        self.owner().batch_execute(&format!("
+            CREATE ROLE {0}_scheduler NOLOGIN IN ROLE {0};
+            GRANT UPDATE (fencing_token,assigned_node_id,assigned_region,runtime_backend,assignment_generation)
+                ON orion.sandboxes TO {0}_scheduler;
+            GRANT UPDATE (fencing_token) ON orion.sandbox_operations TO {0}_scheduler;
+            GRANT SELECT, UPDATE (used_cpu,used_memory,used_disk,used_slots)
+                ON orion.placement_nodes TO {0}_scheduler;
+            GRANT SELECT, INSERT (tenant_id,project_id,id,sandbox_id,operation_id,node_id,
+                generation,fencing_token,cpu_millis,memory_mib,disk_mib,expires_at),
+                UPDATE (expires_at,released_at) ON orion.sandbox_leases TO {0}_scheduler;",
+            self.name)).unwrap();
+    }
+    fn scheduling(&self) -> Client {
+        let mut c = self.owner();
+        c.batch_execute(&format!("SET ROLE {}_scheduler", self.name))
+            .unwrap();
+        c
+    }
+    fn scheduler(&self, n: usize) -> Pool {
+        Pool::scheduler((0..n).map(|_| self.scheduling()).collect()).unwrap()
+    }
+
     fn grant_events(&self) {
         self.owner()
             .batch_execute(&format!(

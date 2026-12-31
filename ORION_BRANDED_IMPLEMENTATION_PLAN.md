@@ -20,7 +20,7 @@
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
-| 6 · Persistent control plane | Packages 24–25 verified for the PostgreSQL adapter | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
+| 6 · Persistent control plane | Packages 24–26 verified for the PostgreSQL adapter | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
 | 7–15 · Regional edge through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -3412,7 +3412,11 @@ is verified separately from the in-memory API. Run `just test-postgres`.
 - [x] Steps 12–13 for the new repository methods. Scoped reads and writes,
   conflicting retries, rollback at commit, process exit after two different
   commits, duplicate delivery, expired claims and stale reconciliation.
-- [ ] Scheduling, leases, reconciliation, HTTP persistence and restart qualification.
+- [x] Package 26, steps 7–8 for qualified Flash creates. [Regional placement, resource reservations and fenced database leases](docs/adr/0029-regional-reservations.md).
+- [x] Steps 10 and 12–13 for the placement adapter. Concurrent multi-project
+  capacity tests, stale callback rejection, expiry and rollback of both fences.
+- [ ] Remote node registration, signed admission, renewal under partition,
+  lifecycle reconciliation, HTTP persistence and control/node restart qualification.
 
 ### Goal
 
@@ -4404,7 +4408,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 23. **Encrypted snapshot round trip** — [development key provider and broker recovery](docs/adr/0016-one-use-encrypted-checkpoints.md).
 - [x] 24. **PostgreSQL schema and repositories** — [tenant, transaction and migration tests](docs/architecture/control-plane.md).
 - [x] 25. **Transactional operation/outbox** — [process exit and replay tests](tests/chaos/control-restart/replay.rs).
-- [ ] 26. **Single-region scheduler and reservations** — concurrency tests.
+- [x] 26. **Single-region scheduler and reservations** — [capacity races](tests/integration/postgres/reservation.rs) and [lease expiry](tests/integration/postgres/placement.rs) in the PostgreSQL adapter.
 - [ ] 27. **Node registration and activation reconciliation**.
 - [ ] 28. **Regional edge and route tokens**.
 - [ ] 29. **Exec streaming and reconnect**.
@@ -4501,6 +4505,7 @@ Create these ADRs before implementation crosses the relevant boundary:
 | 0026 | Supported SDK behavior versus generated clients |
 | 0027 | Regional failure domains and node recovery |
 | 0028 | Multi-region authority and data residency |
+| 0029 | [Regional reservations and control authority](docs/adr/0029-regional-reservations.md) |
 
 ---
 
@@ -5014,7 +5019,8 @@ not mark a production gate as passed.
 - [x] Milestone 5 package 23. [Encrypted publication and one-use recovery](docs/development/implementation-status.md#milestone-5-handoff) on same-host Linux Flash v2.
 - [x] Milestone 6 package 24. [PostgreSQL schema and scoped repositories](docs/adr/0017-postgres-metadata-authority.md). Run `just test-postgres`.
 - [x] Milestone 6 package 25. [Retry contracts](tests/contract/idempotency/postgres.rs) and [deduplicated local delivery](tests/integration/postgres/delivery.rs). Run `just test-postgres`.
-- [ ] Next, [package 26 in Milestone 6](docs/development/implementation-status.md#milestone-6-handoff). Add single-region placement, concurrent reservations and fenced leases.
+- [x] Milestone 6 package 26. [Placement decisions](crates/orion-placement/src) and [fenced ownership](crates/orion-store/src/leases.rs). Run `just test-postgres`.
+- [ ] Next, [package 27 in Milestone 6](docs/development/implementation-status.md#milestone-6-handoff). Register nodes and reconcile across restart, late callbacks and partitions.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

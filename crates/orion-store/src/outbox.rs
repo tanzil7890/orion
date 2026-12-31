@@ -86,7 +86,7 @@ impl Repository<'_> {
             Topic::Reconcile => {
                 let (current, row) = self.lock_current(event.operation)?;
                 let op = models::operation(&row)?;
-                op.state != State::Pending || !Self::authorized(&current, &row, &op)?
+                op.state != State::Pending || !Self::authorized(&current.lifecycle, &row, &op)?
             }
         };
         // Both unique keys and the exact source FK are checked by PostgreSQL
