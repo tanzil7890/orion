@@ -82,6 +82,29 @@ fn bind_scope_request_and_expiry() {
     assert_eq!(v.check(&c, 11), Err(Code::Forbidden));
     c.action = Action::Terminate;
     assert_eq!(v.check(&c, 11), Err(Code::Forbidden));
+    for action in [
+        Action::CreateStored,
+        Action::HibernateStored,
+        Action::ResumeStored {
+            checkpoint: [1; 32],
+        },
+    ] {
+        c.action = action;
+        assert_eq!(issuer.bind(&mut c, 10), Err(Code::Forbidden));
+    }
+    let mut policy = config();
+    policy["project"] = json!(c.lease.scope.project);
+    policy["grants"] = json!(["checkpoint"]);
+    let stored = Issuer::new(&encode(&policy), &[42; 32]).unwrap();
+    let verifier = Verified::load(&stored.bundle().unwrap(), stored.public(), 5).unwrap();
+    stored.bind(&mut c, 10).unwrap();
+    verifier.check(&c, 11).unwrap();
+    c.action = Action::ResumeStored {
+        checkpoint: [2; 32],
+    };
+    assert_eq!(verifier.check(&c, 11), Err(Code::Forbidden));
+    c.action = Action::CreateStored;
+    assert_eq!(verifier.check(&c, 11), Err(Code::Forbidden));
     c.assignment = None;
     c.lease.scope.project = ProjectId::generate();
     assert!(issuer.bind(&mut c, 10).is_err());

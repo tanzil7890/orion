@@ -199,11 +199,12 @@ pub(crate) fn sandbox(row: &Row) -> Result<Sandbox> {
         .map_err(|_| Code::Internal)?;
     if assigned_node.is_some() {
         let assigned = assignment_generation.ok_or(Code::PreconditionFailed)?;
-        // A stop withdraws exactly the preceding generation. Keep its
-        // original lease identity until the same writer has quiesced.
-        let valid = if desired_state == Desired::Stopped {
-            phase == Phase::Stopping
-                && status.observed_generation == Some(metadata.generation)
+        // Keep the original lease identity until withdrawal completes.
+        let valid = if matches!(desired_state, Desired::Stopped | Desired::Hibernated) {
+            matches!(
+                (desired_state, phase),
+                (Desired::Stopped, Phase::Stopping) | (Desired::Hibernated, Phase::Hibernating)
+            ) && status.observed_generation == Some(metadata.generation)
                 && assigned.next()? == metadata.generation
         } else {
             assigned == metadata.generation

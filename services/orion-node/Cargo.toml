@@ -37,3 +37,8 @@ uuid.workspace = true
 name = "flash-lease"
 path = "../../tests/conformance/runtime/flash/lease.rs"
 required-features = ["dev-flash", "dev-reconcile"]
+
+[[example]]
+name = "flash-recovery-node"
+path = "../../tests/conformance/runtime/flash/recovery_node.rs"
+required-features = ["dev-flash", "dev-reconcile"]

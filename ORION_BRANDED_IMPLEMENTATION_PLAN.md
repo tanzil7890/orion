@@ -20,7 +20,7 @@
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
-| 6 · Persistent control plane | Packages 24–27 plus durable HTTP model and signed withdrawal verified in development | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
+| 6 · Persistent control plane | Complete for one-region development with same-node Linux Flash v2 recovery | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
 | 7–15 · Regional edge through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -3398,8 +3398,10 @@ docs/adr/0015-content-addressed-local-cache.md
 
 ## Milestone 6 — Persistent Control Plane, Idempotency, Scheduler, and Reconciliation
 
-**In progress.** The [PostgreSQL 16 adapter](docs/architecture/control-plane.md)
-supports a separate [durable HTTP model](docs/adr/0031-postgres-development-http.md). Run `just test-postgres`.
+**Complete for the verified development scope.** The [PostgreSQL adapter](docs/architecture/control-plane.md)
+controls one enrolled Linux Flash v2 node in private qualification. The
+[durable HTTP model](docs/adr/0031-postgres-development-http.md) remains
+separate. Run `just test-postgres` for the PostgreSQL 16 regression suite.
 
 - [x] Steps 1–2 for current lifecycle metadata. Ordered schema migrations,
   scoped foreign keys, typed columns, indexes, transactions, sandbox and
@@ -3429,9 +3431,15 @@ supports a separate [durable HTTP model](docs/adr/0031-postgres-development-http
 - [x] [Managed ephemeral Linux Flash](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576620) passed signed renewal,
   independent expiry under agent pause, process exit verification, fenced
   replacement and broker loss. See [ADR 0030](docs/adr/0030-managed-flash-leases.md).
-- [ ] End-to-end controller and node recovery with live workers, independently
-  fenced storage and broker-backed checkpoint handoff remain open.
-  Keep production serving disabled.
+- [x] [Migration 7 and managed lifecycle recovery](tests/chaos/control-restart/checkpoint.rs)
+  with PostgreSQL 16 and a controlled slot. The broker's independent
+  writer record and one-use handoff passed portable tests.
+- [x] Steps 9–10 and 12–14 for private, single-region Flash v2.
+  [Real Linux KVM recovery](https://github.com/tanzil7890/orion/actions/runs/53052390378/job/164277639877)
+  verified database outage, controller and node loss, independently fenced
+  storage, one-use resume, stale lease rejection, stop and deletion.
+  [Same-node limits](docs/adr/0032-managed-checkpoint-handoff.md) apply.
+  Production serving, cross-host handoff and fleet failover remain disabled.
 
 ### Goal
 
@@ -4424,7 +4432,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 24. **PostgreSQL schema and repositories** — [tenant, transaction and migration tests](docs/architecture/control-plane.md).
 - [x] 25. **Transactional operation/outbox** — [process exit and replay tests](tests/chaos/control-restart/replay.rs).
 - [x] 26. **Single-region scheduler and reservations** — [capacity races](tests/integration/postgres/reservation.rs) and [lease expiry](tests/integration/postgres/placement.rs) in the PostgreSQL adapter.
-- [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation), [signed stop](tests/chaos/control-restart/stop.rs) and [durable HTTP model](docs/adr/0031-postgres-development-http.md).
+- [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation), [signed stop](tests/chaos/control-restart/stop.rs), [same-node recovery](tests/conformance/runtime/flash/recovery.py) and [durable HTTP model](docs/adr/0031-postgres-development-http.md).
 - [ ] 28. **Regional edge and route tokens**.
 - [ ] 29. **Exec streaming and reconnect**.
 - [ ] 30. **Image/template manifest and builder seed**.
@@ -5037,9 +5045,10 @@ not mark a production gate as passed.
 - [x] Milestone 6 package 26. [Placement decisions](crates/orion-placement/src) and [fenced ownership](crates/orion-store/src/leases.rs). Run `just test-postgres`.
 - [x] Milestone 6 package 27. [Registration](crates/orion-store/src/nodes.rs), [reconciliation](services/orion-control/src/wiring/reconcile.rs) and [node journal](services/orion-node/src/activation/journal.rs). Run `just test-postgres`.
 - [x] Milestone 6 follow-up. [Scoped PostgreSQL pages](tests/integration/postgres/pages.rs), [HTTP crash and outage recovery](tests/contract/postgres_http_test.py) and [signed withdrawal](tests/chaos/control-restart/stop.rs). Run `just dev-postgres` for the temporary model.
-- [ ] Next, [finish the Milestone 6 exit checks](docs/development/implementation-status.md#milestone-6-handoff) before package 28. Join the verified Linux and PostgreSQL paths and qualify live service recovery and fenced checkpoint handoff.
+- [x] Milestone 6 exit checks for the [private PostgreSQL and KVM deployment](docs/development/implementation-status.md#milestone-6-handoff) at `d48f76d`. The HTTP API still models lifecycle operations.
+- [ ] Next, Milestone 7 package 28. Regional edge and short-lived route tokens with bounded revocation and stale generation and fence rejection.
 - [ ] Main branch protection, production key management and distribution license decision.
-- [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
+- [ ] General Linux execution, production database failover, portable recovery, production isolation and performance qualification.
 
 See [implementation status and test commands](docs/development/implementation-status.md)
 and the [local API](docs/development/local-api.md). The modeled service is

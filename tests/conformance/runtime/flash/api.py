@@ -5,9 +5,11 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 
@@ -500,6 +502,7 @@ if __name__ == "__main__":
         tests()
         brokered()
         signed_leases()
+        runpy.run_path(str(Path(__file__).with_name("recovery.py")))["qualify"](sys.modules[__name__])
     except Exception:
         journal = run("journalctl", "-u", API, "-o", "cat", "--no-pager", check=False)
         print([v for v in journal.splitlines() if v.startswith("Flash rejected")][-3:])

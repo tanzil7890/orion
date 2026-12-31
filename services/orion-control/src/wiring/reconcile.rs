@@ -1,6 +1,6 @@
 //! A caller drives a bounded turn for an authorized project and operation.
 //! No node exchange or external side effect occurs under a database lock.
-use orion_domain::{OperationId, RequestId, ResourceVersion, Scope};
+use orion_domain::{Operation, OperationId, RequestId, ResourceVersion, SandboxId, Scope};
 use orion_errors::{Code, Result};
 use orion_placement::{Lease, Requirements};
 use orion_protocol::activation::{Outcome, Signer};
@@ -31,7 +31,30 @@ impl Reconciler<'_> {
             .transaction(scope, |r| r.request_stop(lease, expected).map(drop))
     }
 
-    /// For new creates, 'needs' must come from admission. Only an enrolled
+    /// Commit a withdrawal against the existing lease before dispatch.
+    /// Keep driving lease.operation. The returned operation tracks capture.
+    pub fn request_hibernate(
+        &self,
+        scope: Scope,
+        lease: Lease,
+        expected: ResourceVersion,
+    ) -> Result<Operation> {
+        self.scheduler
+            .transaction(scope, |r| r.request_hibernate(lease, expected))
+    }
+
+    /// Only the original node can receive this new operation and fence.
+    pub fn request_resume(
+        &self,
+        scope: Scope,
+        sandbox: SandboxId,
+        expected: ResourceVersion,
+    ) -> Result<Operation> {
+        self.scheduler
+            .transaction(scope, |r| r.request_resume(sandbox, expected))
+    }
+
+    /// For new placements, 'needs' must come from admission. Only an enrolled
     /// node is eligible. Ambiguous effects can only be inspected. A
     /// withdrawing lease can be stopped or inspected but never renewed.
     pub fn step(

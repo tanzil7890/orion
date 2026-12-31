@@ -37,6 +37,9 @@ fn scheduler_requires_a_distinct_least_privilege_role() {
         "UPDATE (memory_mib) ON orion.placement_nodes",
         "UPDATE (fencing_token) ON orion.sandbox_leases",
         "INSERT (created_at) ON orion.sandbox_leases",
+        "INSERT (checkpoint) ON orion.sandbox_leases",
+        "INSERT (retained_disk) ON orion.sandbox_leases",
+        "UPDATE (stored) ON orion.sandbox_leases",
     ] {
         owner
             .batch_execute(&format!("GRANT {grant} TO {scheduler}"))

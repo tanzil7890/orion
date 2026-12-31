@@ -1,5 +1,5 @@
 //! Registration, recovery and authority checks on independent sessions.
-use super::placement::{needs, node, spec};
+use super::placement::{needs, node, script, spec};
 use super::reservation::{ONE, accounting};
 use super::*;
 use orion_errors::Result;
@@ -44,7 +44,7 @@ fn enrollment_requires_unique_identity_and_a_first_verified_report() -> Result<(
     assert_eq!(health(&mut owner, entry.id)?, Health::Enrolled);
 
     let scheduler = db.scheduler(1);
-    let op = scheduler.transaction(db.scope, |r| r.create(&spec(), [3; 32], 1))?;
+    let op = scheduler.transaction(db.scope, |r| r.create(&script(), [3; 32], 1))?;
     let reserve = || scheduler.transaction(db.scope, |r| r.reserve_enrolled(op.id, &needs()));
     assert_eq!(reserve(), Err(Code::Unavailable));
     refresh(&signer, &mut owner, &entry)?;
@@ -160,7 +160,7 @@ fn operator_and_node_drains_and_failed_self_tests_block_placement() -> Result<()
     let mut entry = node(ONE);
     enroll(&mut owner, &entry, signer.public())?;
     let scheduler = db.scheduler(1);
-    let op = scheduler.transaction(db.scope, |r| r.create(&spec(), [3; 32], 1))?;
+    let op = scheduler.transaction(db.scope, |r| r.create(&script(), [3; 32], 1))?;
     let reserve = || scheduler.transaction(db.scope, |r| r.reserve_enrolled(op.id, &needs()));
     refresh(&signer, &mut owner, &entry)?;
     cordon(&mut owner, entry.id, true)?;
@@ -198,7 +198,7 @@ fn suspected_nodes_can_recover_but_confirmed_loss_is_terminal() -> Result<()> {
     );
     let scheduler = db.scheduler(1);
     let lease = scheduler.transaction(db.scope, |r| {
-        let op = r.create(&spec(), [3; 32], 1)?;
+        let op = r.create(&script(), [3; 32], 1)?;
         Ok(r.reserve_enrolled(op.id, &needs())?.lease)
     })?;
     let partition = || {
@@ -296,7 +296,17 @@ fn heartbeat_cannot_commit_if_verification_crosses_the_challenge_deadline() -> R
 #[test]
 #[ignore = "requires private PostgreSQL 16 cluster"]
 fn v4_upgrade_preserves_reserved_capacity_without_inventing_authority() -> Result<()> {
-    let db = Fixture::at(4);
+    upgrade_prior_lease(4)
+}
+
+#[test]
+#[ignore = "requires private PostgreSQL 16 cluster"]
+fn v6_upgrade_requires_new_grants_and_never_infers_storage_from_capabilities() -> Result<()> {
+    upgrade_prior_lease(6)
+}
+
+fn upgrade_prior_lease(version: usize) -> Result<()> {
+    let db = Fixture::at(version);
     let mut owner = db.owner();
     let entry = node(ONE);
     let node_id = Uuid::parse_str(&entry.id.to_string()[4..]).unwrap();
@@ -340,22 +350,44 @@ fn v4_upgrade_preserves_reserved_capacity_without_inventing_authority() -> Resul
         .unwrap();
     accounting(&db, 1);
     migrate(&mut owner, LATEST)?;
-    db.grant_pages();
+    if version == 4 {
+        db.grant_pages();
+        assert_eq!(
+            Pool::scheduler(vec![db.scheduling()]).err(),
+            Some(Code::Forbidden)
+        );
+        db.grant_receipts();
+    }
     assert_eq!(
         Pool::scheduler(vec![db.scheduling()]).err(),
         Some(Code::Forbidden)
     );
-    db.grant_receipts();
+    db.grant_checkpoints();
     let unsigned: bool = owner
         .query_one(
             "SELECT n.node_key IS NULL AND n.last_heartbeat IS NULL AND l.pending_challenge IS NULL
-             AND l.pending_until IS NULL FROM orion.sandbox_leases l
+             AND l.pending_until IS NULL AND NOT l.stored AND NOT l.retained_disk
+             AND l.checkpoint IS NULL FROM orion.sandbox_leases l
              JOIN orion.placement_nodes n ON n.id=l.node_id",
             &[],
         )
         .unwrap()
         .get(0);
     assert!(unsigned);
+    for change in [
+        "retained_disk=true",
+        "checkpoint=decode(repeat('01',32),'hex')",
+        "stored=true,released_at=clock_timestamp(),checkpoint=decode(repeat('00',32),'hex')",
+        "stored=true,released_at=clock_timestamp(),checkpoint=decode('01','hex')",
+    ] {
+        let err = owner
+            .batch_execute(&format!("UPDATE orion.sandbox_leases SET {change}"))
+            .unwrap_err();
+        assert_eq!(
+            err.code(),
+            Some(&postgres::error::SqlState::CHECK_VIOLATION)
+        );
+    }
     assert_eq!(challenge(&mut owner, entry.id), Err(Code::NotFound));
     assert_eq!(
         enroll(&mut owner, &entry, Signer::generate()?.public()),
@@ -380,7 +412,7 @@ fn signed_and_manual_reservations_have_separate_admission_paths() -> Result<()> 
     let signed = node(ONE);
     let manual = node(ONE);
     let scheduler = db.scheduler(1);
-    let fresh = || scheduler.transaction(db.scope, |r| r.create(&spec(), [3; 32], 1));
+    let fresh = || scheduler.transaction(db.scope, |r| r.create(&script(), [3; 32], 1));
     let op = fresh()?;
     enroll(&mut owner, &signed, signer.public())?;
     refresh(&signer, &mut owner, &signed)?;

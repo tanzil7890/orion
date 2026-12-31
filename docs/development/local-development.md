@@ -65,7 +65,7 @@ Ctrl+C stops the service and deletes this temporary database. Use
 For a retained development database, first provision a dedicated project,
 the [reviewed schema and limited service grants](../architecture/control-plane.md#repository-contract).
 Use PostgreSQL 16 on a private mode-0700 Unix socket directory with peer
-authentication. The owner must apply migration 6 and grant the cursor
+authentication. The owner must apply migrations through 7 and grant the cursor
 columns listed in [the fixture](../../tests/integration/postgres/fixture.rs).
 Do not run the HTTP binary as the database owner. Set the token as above
 and export the following variables using the provisioned values.

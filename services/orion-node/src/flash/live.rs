@@ -1,9 +1,9 @@
 //! Operator-enrolled execution on authenticated, single-use Linux slots.
 //! Only the activation agent owns the signer and can mutate slot ownership.
 use super::*;
-use crate::activation::{Agent, Deadline, Runner, Status};
+use crate::activation::{Agent, Deadline, Runner, Status, storage_profile};
 use orion_placement::{Lease as GrantLease, Node};
-use orion_protocol::activation::{Command as Admission, Signer};
+use orion_protocol::activation::{Action as Intent, Command as Admission, Signer};
 use std::path::Path;
 
 struct Slot {
@@ -21,6 +21,16 @@ pub struct LiveSessions {
 }
 
 impl LiveSessions {
+    /// A fully occupied node can still pass a heartbeat. An empty pool
+    /// alone never certifies presence or absence of a particular worker.
+    pub fn ready(&self) -> bool {
+        self.capacity() > 0
+            || self
+                .slots
+                .lock()
+                .is_ok_and(|slots| slots.values().any(|slot| slot.session.alive()))
+    }
+
     pub fn capacity(&self) -> usize {
         self.spares.lock().map_or(0, |spares| {
             spares
@@ -60,7 +70,15 @@ impl LiveSessions {
 pub struct LiveRunner {
     pool: Pool,
     sessions: LiveSessions,
-    workers: HashMap<SandboxId, (GrantLease, slot::Worker)>,
+    workers: HashMap<SandboxId, Pinned>,
+}
+
+struct Pinned {
+    grant: GrantLease,
+    worker: slot::Worker,
+    // On a stored assignment, death without a broker receipt proves
+    // neither data deletion nor checkpoint publication.
+    on_exit: Status,
 }
 impl LiveRunner {
     /// There is deliberately no unguarded constructor. Starting a VM requires
@@ -75,13 +93,16 @@ impl LiveRunner {
         node.validate()?;
         if node.template != "flash.v2"
             || node.template_digest != Hello::current().template_digest()
-            || node.capabilities != flash_registration().capabilities
+            || (node.capabilities != flash_registration().capabilities && !storage_profile(&node))
             || node.network_class != "none"
             || node.capacity.slots > 2
         {
             return Err(Code::IncompatibleTemplate);
         }
         let pool = Pool::bind(true, scope.project).map_err(|_| Code::Unavailable)?;
+        if storage_profile(&node) && !pool.permits(Grant::Checkpoint) {
+            return Err(Code::Forbidden);
+        }
         let sessions = LiveSessions {
             scope,
             slots: Default::default(),
@@ -95,17 +116,21 @@ impl LiveRunner {
         Ok((Agent::open(root, node, control, key, runner)?, sessions))
     }
 
-    fn exited(&mut self, cmd: &Admission, wait_ms: u32) -> Result<bool> {
+    fn exited(&mut self, cmd: &Admission, wait_ms: u32) -> Result<Option<Status>> {
         if cmd.scope != self.sessions.scope {
             return Err(Code::Forbidden);
         }
         let id = cmd.lease.sandbox;
-        let (grant, worker) = self.workers.get(&id).ok_or(Code::OutcomeUnknown)?;
-        if *grant != cmd.lease {
+        let pinned = self.workers.get(&id).ok_or(Code::OutcomeUnknown)?;
+        if pinned.grant != cmd.lease {
             return Err(Code::StaleFence);
         }
-        if !worker.exited(wait_ms).map_err(|_| Code::OutcomeUnknown)? {
-            return Ok(false);
+        if !pinned
+            .worker
+            .exited(wait_ms)
+            .map_err(|_| Code::OutcomeUnknown)?
+        {
+            return Ok(None);
         }
         if let Some(slot) = self
             .sessions
@@ -116,8 +141,40 @@ impl LiveRunner {
         {
             slot.session.retire();
         }
+        let status = pinned.on_exit;
         self.workers.remove(&id);
-        Ok(true)
+        Ok(Some(status))
+    }
+
+    fn withdraw(&mut self, cmd: &Admission, action: Action, timeout: u64) -> Result<Status> {
+        let s = self.sessions.get(cmd.scope, cmd.lease)?;
+        let pinned = self
+            .workers
+            .get_mut(&cmd.lease.sandbox)
+            .ok_or(Code::OutcomeUnknown)?;
+        if pinned.grant != cmd.lease {
+            return Err(Code::StaleFence);
+        }
+        // send closes admission before waiting for any in-flight dispatch.
+        // Even sessions cloned before this withdrawal observe the same gate.
+        let ack = s.send(cmd.ticket, action, timeout);
+        s.retire();
+        self.sessions
+            .slots
+            .lock()
+            .map_err(|_| Code::Unavailable)?
+            .remove(&cmd.lease.sandbox);
+        // Preserve a successful acknowledgement while waiting on the
+        // original pidfd. A delayed exit can be resolved by inspection.
+        let output = ack?;
+        pinned.on_exit = match cmd.action {
+            Intent::Stop => Status::Stopped,
+            Intent::Hibernate => Status::Hibernated {
+                checkpoint: output.checkpoint()?,
+            },
+            _ => return Err(Code::Forbidden),
+        };
+        Ok(self.exited(cmd, 500)?.unwrap_or(Status::Unknown))
     }
 }
 impl Drop for LiveRunner {
@@ -136,6 +193,14 @@ impl Runner for LiveRunner {
             return Err(Code::Forbidden);
         }
         let grant = cmd.lease;
+        let (action, timeout, on_exit) = match cmd.action {
+            Intent::Start => (Action::Create, 1000, Status::Stopped),
+            Intent::StartStored => (Action::CreateStored, 1000, Status::Unknown),
+            Intent::Resume { checkpoint } => {
+                (Action::ResumeStored { checkpoint }, 2500, Status::Unknown)
+            }
+            _ => return Err(Code::Forbidden),
+        };
         if self.workers.contains_key(&grant.sandbox) {
             return Err(Code::StaleFence);
         }
@@ -149,9 +214,16 @@ impl Runner for LiveRunner {
         let issuer = self.pool.issuer.clone().ok_or(Code::Forbidden)?;
         let (stream, worker) = self.pool.acquire()?.pin().map_err(|_| Code::Unavailable)?;
         // Preserve the exact process even when the Start reply is lost.
-        self.workers.insert(grant.sandbox, (grant, worker));
+        self.workers.insert(
+            grant.sandbox,
+            Pinned {
+                grant,
+                worker,
+                on_exit,
+            },
+        );
         let s = Session::managed(stream, lease, binding, deadline.as_millis(), issuer);
-        s.send(cmd.ticket, Action::Create, 1000)?;
+        s.send(cmd.ticket, action, timeout)?;
         self.sessions
             .slots
             .lock()
@@ -168,8 +240,8 @@ impl Runner for LiveRunner {
     fn inspect(&mut self, cmd: &Admission) -> Result<Status> {
         // Inspect the exact worker and broker stream. A locally cached
         // deadline, an empty pool, or a replacement PID proves nothing.
-        if self.exited(cmd, 0)? {
-            return Ok(Status::Stopped);
+        if let Some(status) = self.exited(cmd, 0)? {
+            return Ok(status);
         }
         let s = self.sessions.get(cmd.scope, cmd.lease)?;
         s.send(RequestId::generate(), Action::Inspect, 500)?;
@@ -187,22 +259,9 @@ impl Runner for LiveRunner {
         Ok(Status::Ready(Deadline::from_local_millis(s.expires())?))
     }
     fn stop(&mut self, cmd: &Admission) -> Result<Status> {
-        let s = self.sessions.get(cmd.scope, cmd.lease)?;
-        self.sessions
-            .slots
-            .lock()
-            .map_err(|_| Code::Unavailable)?
-            .remove(&cmd.lease.sandbox);
-        let ack = s.send(cmd.ticket, Action::Terminate, 1000);
-        s.retire();
-        // The worker replies after broker authorization and VM teardown.
-        // Require its exit too. A missing acknowledgement or uncertain exit
-        // keeps the handle for a later signed inspection.
-        ack?;
-        Ok(if self.exited(cmd, 750)? {
-            Status::Stopped
-        } else {
-            Status::Unknown
-        })
+        self.withdraw(cmd, Action::Terminate, 1000)
+    }
+    fn hibernate(&mut self, cmd: &Admission) -> Result<Status> {
+        self.withdraw(cmd, Action::HibernateStored, 2100)
     }
 }

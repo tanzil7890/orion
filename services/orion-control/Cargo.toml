@@ -59,3 +59,11 @@ uuid.workspace = true
 name = "postgres-demo"
 path = "../../tools/postgres-demo.rs"
 required-features = ["dev-postgres"]
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix.workspace = true
+
+[[example]]
+name = "flash-recovery-control"
+path = "../../tests/conformance/runtime/flash/recovery_control.rs"
+required-features = ["dev-reconcile"]

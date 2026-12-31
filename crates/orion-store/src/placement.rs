@@ -127,6 +127,20 @@ impl Repository<'_> {
         let mut rejection = None;
         for row in rows {
             let (node, used) = read(&row)?;
+            // Stored mode exposes no file or network capabilities. The
+            // shared placement filter also checks the mandatory base set.
+            use orion_domain::Capability;
+            if enrolled
+                && sandbox
+                    .spec
+                    .required()
+                    .contains(&Capability::DurableCheckpoint)
+                && (node.capabilities.contains(&Capability::Filesystem)
+                    || node.capabilities.contains(&Capability::NetworkProxy))
+            {
+                rejection.get_or_insert(Code::UnsupportedCapability);
+                continue;
+            }
             let occupied: bool = row.try_get("occupied").map_err(database)?;
             if occupied {
                 occupied_domains.insert(node.failure_domain.clone());

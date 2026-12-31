@@ -214,6 +214,57 @@ fn restart_requires_authorization_and_consumes_before_returning_the_image() {
 }
 
 #[test]
+fn handoff_checks_exact_receipt_and_both_fences_before_one_use_release() {
+    let root = root();
+    let provider = Provider::reopen();
+    let mut lease = Lineage::open(root.path()).unwrap();
+    let digest = lease
+        .commit_evidence(
+            point(),
+            IMAGE.to_vec(),
+            &provider,
+            provider.keys.signer(),
+            || Ok(()),
+        )
+        .unwrap();
+    let ready = root.path().join("checkpoint/ready");
+    assert_eq!(digest, Digest::of(&fs::read(&ready).unwrap()));
+    let exact = *digest.as_bytes();
+    let source = context(7).fence;
+    let destination = || {
+        let mut check = provider.check();
+        check.destination.fence = source.next().unwrap();
+        check
+    };
+    for (check, evidence) in [(provider.check(), exact), (destination(), [0; 32])] {
+        assert_eq!(
+            lease
+                .restore_handoff(check, source, evidence, || panic!("invalid transfer"))
+                .err(),
+            Some(Code::StaleFence)
+        );
+    }
+    assert_eq!(provider.requests.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        lease
+            .restore_handoff(destination(), source, exact, || Err(Code::Forbidden))
+            .err(),
+        Some(Code::Forbidden)
+    );
+    assert!(ready.is_file());
+    let image = lease
+        .restore_handoff(destination(), source, exact, || Ok(()))
+        .unwrap();
+    assert_eq!(image.as_slice(), IMAGE);
+    assert!(!ready.exists());
+    assert!(
+        lease
+            .restore_handoff(destination(), source, exact, || panic!("replay"))
+            .is_err()
+    );
+}
+
+#[test]
 fn rejected_publication_never_exposes_a_checkpoint() {
     let root = root();
     let keys = DevelopmentKeys::new(&[7; 32]).unwrap();

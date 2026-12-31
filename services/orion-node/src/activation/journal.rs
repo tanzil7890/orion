@@ -15,14 +15,16 @@ use std::{
 
 const STAGE: &str = ".activation.pending";
 const MAX_ENTRIES: usize = 1024;
-// Up to three length-bounded binary envelopes encoded as JSON byte arrays.
-const MAX_RECORD: u64 = (3 * 4 * MAX_FRAME + 128) as u64;
+// A stored assignment also retains the controller's signed opening command.
+const MAX_RECORD: u64 = (4 * 4 * MAX_FRAME + 128) as u64;
 type Key = (Scope, SandboxId);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
     version: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<Vec<u8>>,
     intent: Vec<u8>,
     // Preserve proof of the mutating command even if a later inspection
     // replaces its receipt. Always verify the exact challenge and ticket.
@@ -32,8 +34,44 @@ struct Record {
 
 pub(super) struct Entry {
     pub command: Command,
-    pub stopped: bool,
+    pub outcome: Outcome,
+    origin: Option<Vec<u8>>,
     intent: Vec<u8>,
+}
+
+impl Entry {
+    pub fn stored(&self) -> bool {
+        self.origin.is_some()
+    }
+}
+
+impl Record {
+    fn validate_origin(&self, node: &Node, control: [u8; 32], cmd: &Command) -> Result<()> {
+        match (self.version, &self.origin) {
+            (1, None)
+                if !matches!(
+                    cmd.action,
+                    Action::StartStored | Action::Resume { .. } | Action::Hibernate
+                ) =>
+            {
+                Ok(())
+            }
+            (2, Some(bytes)) => {
+                let start = verify::<Command>(control, bytes)?;
+                validate(node, &start)?;
+                if !matches!(start.action, Action::StartStored | Action::Resume { .. })
+                    || (start.lease, start.scope, start.digest)
+                        != (cmd.lease, cmd.scope, cmd.digest)
+                    || (start != *cmd
+                        && !matches!(cmd.action, Action::Renew | Action::Stop | Action::Hibernate))
+                {
+                    return Err(Code::Forbidden);
+                }
+                Ok(())
+            }
+            _ => Err(Code::Forbidden),
+        }
+    }
 }
 
 pub(super) struct Journal {
@@ -117,25 +155,41 @@ impl Journal {
             let command = verify::<Command>(control, &raw.intent)?;
             validate(node, &command)?;
             let key = (command.scope, command.lease.sandbox);
-            if raw.version != 1 || filename != name(key) {
+            raw.validate_origin(node, control, &command)?;
+            if filename != name(key) {
                 return Err(Code::Forbidden);
             }
-            let stopped = if let Some(receipt) = raw.receipt {
+            let outcome = if let Some(receipt) = raw.receipt {
                 let r = verify::<Receipt>(public, &receipt)?;
                 let request = match raw.response_to {
-                    Some(bytes) => verify::<Command>(control, &bytes)?,
+                    Some(bytes) => {
+                        let request = verify::<Command>(control, &bytes)?;
+                        validate(node, &request)?;
+                        // A pre-renewal inspection can fail before a new
+                        // intent is published. Preserve the previous intent.
+                        if !matches!(request.action, Action::Inspect | Action::Renew) {
+                            return Err(Code::Forbidden);
+                        }
+                        request
+                    }
                     None => command,
                 };
                 if r.command != request
                     || r.command.lease != command.lease
                     || r.command.scope != command.scope
                     || r.command.digest != command.digest
+                    || matches!(r.outcome, Outcome::Hibernated { checkpoint }
+                        if command.action != Action::Hibernate || checkpoint == [0; 32]
+                            || !matches!(request.action, Action::Hibernate | Action::Inspect))
+                    || (raw.origin.is_some()
+                        && r.outcome == Outcome::Stopped
+                        && command.action != Action::Stop)
                 {
                     return Err(Code::Forbidden);
                 }
-                r.outcome == Outcome::Stopped
+                r.outcome
             } else if raw.response_to.is_none() {
-                false
+                Outcome::Unknown
             } else {
                 return Err(Code::Forbidden);
             };
@@ -143,7 +197,8 @@ impl Journal {
                 key,
                 Entry {
                     command,
-                    stopped,
+                    outcome,
+                    origin: raw.origin,
                     intent: raw.intent,
                 },
             );
@@ -174,8 +229,17 @@ impl Journal {
         if !self.entries.contains_key(&key) && self.entries.len() >= MAX_ENTRIES {
             return Err(Code::ResourceExhausted);
         }
+        let origin = match cmd.action {
+            Action::StartStored | Action::Resume { .. } => Some(bytes.to_vec()),
+            _ => self
+                .entries
+                .get(&key)
+                .filter(|e| e.command.lease == cmd.lease)
+                .and_then(|e| e.origin.clone()),
+        };
         let record = Record {
-            version: 1,
+            version: if origin.is_some() { 2 } else { 1 },
+            origin,
             intent: bytes.to_vec(),
             response_to: None,
             receipt: None,
@@ -185,7 +249,8 @@ impl Journal {
             key,
             Entry {
                 command: *cmd,
-                stopped: false,
+                outcome: Outcome::Unknown,
+                origin: record.origin,
                 intent: record.intent,
             },
         );
@@ -202,13 +267,14 @@ impl Journal {
         let key = (cmd.scope, cmd.lease.sandbox);
         let entry = self.entries.get(&key).ok_or(Code::Internal)?;
         let record = Record {
-            version: 1,
+            version: if entry.stored() { 2 } else { 1 },
+            origin: entry.origin.clone(),
             intent: entry.intent.clone(),
             response_to: (entry.command != *cmd).then(|| request.to_vec()),
             receipt: Some(bytes.to_vec()),
         };
         self.publish(key, &record)?;
-        self.entries.get_mut(&key).ok_or(Code::Internal)?.stopped = outcome == Outcome::Stopped;
+        self.entries.get_mut(&key).ok_or(Code::Internal)?.outcome = outcome;
         Ok(())
     }
 

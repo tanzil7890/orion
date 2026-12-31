@@ -1,6 +1,6 @@
 //! Same-host publication under the broker's exclusive lineage lease.
 //! Only a directory named checkpoint with a valid ready receipt is consumable.
-use orion_artifacts::{MAX_BLOB, MAX_MANIFEST};
+use orion_artifacts::{Digest, MAX_BLOB, MAX_MANIFEST};
 use orion_cas::{Cas, Limits};
 use orion_domain::Scope;
 use orion_errors::{Code, Result};
@@ -159,9 +159,9 @@ impl Lineage {
         &self.path
     }
 
-    // The CAS accepts a path. Refuse a renamed or replaced lineage before
-    // crossing that boundary, even if another directory has the right mode.
-    fn current(&self) -> Result<()> {
+    /// Verify ownership before a path-based operation such as CAS access or
+    /// removing an empty managed lineage. Reject even a private replacement.
+    pub fn current(&self) -> Result<()> {
         private(&self.root)?;
         let locked = self.root.metadata().map_err(io)?;
         let current = self.path.symlink_metadata().map_err(io)?;
@@ -240,7 +240,7 @@ impl Lineage {
         scope: Scope,
         prepare: impl FnOnce(&Cas) -> Result<Vec<u8>>,
         authorize: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<Digest> {
         if self.legacy()? || exists(&self.root, CHECKPOINT)? {
             return Err(Code::Conflict);
         }
@@ -285,14 +285,16 @@ impl Lineage {
                 } else {
                     Code::Unavailable
                 }
-            })
+            })?;
+            Ok(Digest::of(&bytes))
         })();
         if let Err(code) = commit {
             self.remove(PENDING, scope)?;
             return Err(code);
         }
         // The rename succeeded. A failed parent sync must never roll it back.
-        sync(&self.root)
+        sync(&self.root)?;
+        commit
     }
 
     pub(crate) fn consume<T>(

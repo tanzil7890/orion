@@ -111,13 +111,14 @@ Read handbook sections 14, 15, Milestone 5 and 37.3 alongside
    The current same-host recovery needs a live control plane, the original
    host key and the local workspace. Keep unsupported backends disabled.
 
-Persistent control metadata, general Linux workloads, production isolation,
+Production database failover, general Linux workloads, production isolation,
 release approval, license selection and repository enforcement remain open.
 
 ## Milestone 6 handoff
 
-**Packages 24–27 are verified for the development adapters. Milestone 6 is
-in progress.** The starting revision is [83235a2](https://github.com/tanzil7890/orion/commit/83235a269cc77b721c625c8d08a1a6547cda6ed1).
+**Milestone 6 is complete for one-region development with a single
+enrolled Linux Flash v2 node.** The PostgreSQL HTTP model remains
+separate from private VM execution. The starting revision is [83235a2](https://github.com/tanzil7890/orion/commit/83235a269cc77b721c625c8d08a1a6547cda6ed1).
 It includes the merged snapshot and dependency changes. The SHA-2 upgrade
 initially failed generated notice checks and required a new Linux host
 consumer lock. After regeneration the [merged KVM run](https://github.com/tanzil7890/orion/actions/runs/52714943407/job/163146110550)
@@ -213,23 +214,52 @@ passed authenticated recovery, four corruption cases, cleanup and all
   verified recovery after node and runner loss. On the same revision the
   [physical M3](../benchmarks/flash-apple.md#milestone-6-regression-on-the-m3)
   passed 1,000 VM lifetimes and 100,000 warm Wasm calls without failures.
-- [ ] The model owns metadata only. Managed KVM is ephemeral. No shared
-  writer transfer, live database-backed checkpoint handoff, fleet failover
-  or production HTTP admission is qualified.
+- [x] [Migration 7](../../migrations/control/0007_managed_checkpoints.sql) and
+  [signed capture and restore tests](../../tests/chaos/control-restart/checkpoint.rs)
+  passed with PostgreSQL 16.16 and a controlled slot. Rollback preserves
+  the sleeping writer's disk charge. An unproven exit cannot release it.
+- [x] The [broker's independent writer record](../../services/orion-broker/src/managed.rs)
+  passed portable restart, tamper, exclusive ownership, interrupted
+  transition and retirement tests. See [ADR 0032](../adr/0032-managed-checkpoint-handoff.md).
+- [x] At [d48f76d](https://github.com/tanzil7890/orion/commit/d48f76d636d8ae1f73d6b9e66180bc6f601369db),
+  the [isolated KVM run](https://github.com/tanzil7890/orion/actions/runs/53052390378/job/164277639877)
+  used PostgreSQL 18.7 on Ubuntu 26.04 x86-64. The
+  [recovery suite](../../tests/conformance/runtime/flash/recovery.py)
+  exited the controller after start, hibernate, resume and stop, before
+  database acknowledgment. Guest reads continued under the existing
+  lease with PostgreSQL shut down. The next controller discovered the
+  same live writer. The signed checkpoint survived database, agent and
+  broker restart. One-use resume preserved the counter, refreshed both
+  identities and denied the old lease. Stop removed data before explicit
+  deletion. Killing the agent during a second launch left the VM
+  unavailable and storage charged even after compute expired.
+- [x] The same run passed all 21,000 stateful lifecycles and the existing
+  latency budgets on Linux 7.0.0-1021-aws. Median batch p95 was 2.461 ms
+  for clone, 0.228 ms for first execution, 0.535 ms for rewind and
+  14.744 ms for termination. These are the separate template regression
+  measurements, excluding PostgreSQL and checkpoint handoff.
+- [x] [Linux repository checks](https://github.com/tanzil7890/orion/actions/runs/53052390373/job/164277639813)
+  passed migration 7, broker replay and failed cleanup, concurrent
+  withdrawal and the PostgreSQL 16.16 suite. Locally the M3 passed
+  18 portable database checks, 76 live store, 16 recovery and two HTTP
+  tests, plus 53 snapshot checks. The [physical M3 regression](../benchmarks/flash-apple.md#managed-recovery-revision)
+  ran 1,000 VM lifetimes and 100,000 warm Wasm calls with zero failures.
+
+Production serving, fleet failover, cross-host storage, recovery after
+loss of trusted disk state and automatic quarantine repair are unqualified.
+Keep the HTTP model separate from the managed VM path.
 
 ### Next work package
 
-**Finish Milestone 6 before package 28.** Join the PostgreSQL
-[controller](../../services/orion-control/src/wiring/reconcile.rs) and
-[managed worker](../../services/orion-node/src/flash/live.rs) in one
-private qualification deployment. Exercise control and node service loss
-during a live assignment. Keep the node journal on persistent private
-storage and treat the loss of a process handle as uncertain. Verify
-independent storage fencing, broker commit evidence and one-use checkpoint
-eligibility before enabling managed hibernate, resume or storage deletion.
-Keep the database off the execution path and the public serving gate closed.
+**Milestone 7, package 28 — regional edge and short-lived route tokens.**
+Start with the route contract and ADR 0019, then `services/orion-edge`,
+`crates/orion-crypto/src/route_token.rs` and `api/proto/orion/v1/routing.proto`.
+Use the controller's current assignment, verified node identity,
+generation, fence and expiry. Test stale tokens after hibernate or resume,
+revocation bounds, tenant separation, route misses and execution during
+a control outage. Keep streaming and reconnect in package 29.
 
 Follow [database recovery](../operations/database-failover.md). Run
 `just test-postgres`, `just test-mac`, `just test-snapshot`, `just security`,
 `just release-check` on a clean checkout and both isolated Linux jobs.
-Package 28 introduces regional routing after these gates close.
+Preserve the [database-controlled KVM gate](ci.md#work-branch-checks) and the 21,000-cycle regression suite.

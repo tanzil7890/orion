@@ -10,6 +10,10 @@ use ring::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+/// Minimum total reservation for the development storage profile,
+/// including the artifact. A sleeping checkpoint retains this charge.
+pub const STORED_DISK_MIB: u32 = 128;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Report {
@@ -27,9 +31,12 @@ pub struct Offer {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Start,
+    StartStored,
+    Hibernate,
+    Resume { checkpoint: [u8; 32] },
     Inspect,
     Renew,
     Stop,
@@ -50,10 +57,14 @@ pub struct Command {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {
     Ready,
     Stopped,
+    /// The broker synced this receipt and the exact worker exited.
+    Hibernated {
+        checkpoint: [u8; 32],
+    },
     Unknown,
 }
 

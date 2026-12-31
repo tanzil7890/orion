@@ -39,12 +39,20 @@ fn perform(runtime: &mut Flash, broker: &mut broker::Broker, cmd: &Command) -> R
             }
         }
         Action::Capability { .. } | Action::Discard | Action::CheckClone => return Ok(authorized),
-        Action::Hibernate => {
+        Action::Hibernate | Action::HibernateStored => {
             let image = runtime.checkpoint(c)?;
-            broker.save(cmd, &image)?;
+            let committed = broker.save(cmd, &image)?;
             runtime.terminate(c)?;
+            return Ok(committed);
         }
-        Action::Resume => runtime.resume(c, &broker.take(cmd)?)?,
+        Action::Resume | Action::ResumeStored { .. } => {
+            let image = broker.take(cmd)?;
+            // Consumption and delivery of the encrypted image may have
+            // exhausted the lease. Never initialize a VM on a stale clock.
+            let now = boot_ms();
+            cmd.check_limits(now)?;
+            runtime.resume(Context { now, ..c }, &image)?;
+        }
         Action::Module { wasm, arg, limit } => {
             let out = runtime.module(c, wasm, *arg, *limit)?;
             return Ok(Streams {
@@ -53,7 +61,7 @@ fn perform(runtime: &mut Flash, broker: &mut broker::Broker, cmd: &Command) -> R
                 exit_code: out.exit_code,
             });
         }
-        Action::Create => runtime.create(c)?,
+        Action::Create | Action::CreateStored => runtime.create(c)?,
         Action::Terminate => runtime.terminate(c)?,
         Action::Rewind => runtime.rewind(c)?,
         Action::Exec { component, limit } => {
@@ -187,11 +195,16 @@ pub fn run() -> io::Result<()> {
         }
         let retire = matches!(
             cmd.action,
-            Action::Terminate | Action::Discard | Action::Hibernate
+            Action::Terminate | Action::Discard | Action::Hibernate | Action::HibernateStored
         ) || !cmd.reusable(&result)
             || (matches!(
                 cmd.action,
-                Action::Create | Action::Resume | Action::Renew { .. } | Action::Inspect
+                Action::Create
+                    | Action::Resume
+                    | Action::Renew { .. }
+                    | Action::Inspect
+                    | Action::CreateStored
+                    | Action::ResumeStored { .. }
             ) && result.is_err());
         channel.until(hard);
         write_frame(
@@ -205,7 +218,7 @@ pub fn run() -> io::Result<()> {
         if retire {
             break;
         }
-        owner = Some(cmd.accepted_owner());
+        owner = Some(cmd.next_owner(owner));
         channel.until(until(cmd.accepted_expiry()));
     }
     Ok(())

@@ -24,6 +24,9 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
         AND has_column_privilege('orion.sandbox_leases','pending_challenge','UPDATE')
         AND has_column_privilege('orion.sandbox_leases','pending_until','UPDATE')
         AND has_column_privilege('orion.sandbox_leases','renewal_due','UPDATE')
+        AND has_column_privilege('orion.sandbox_leases','stored','INSERT')
+        AND has_column_privilege('orion.sandbox_leases','retained_disk','UPDATE')
+        AND has_column_privilege('orion.sandbox_leases','checkpoint','UPDATE')
     ))
     AND NOT EXISTS (
         SELECT FROM pg_class c
@@ -48,7 +51,7 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
                     OR (c.relname = 'sandbox_pages' AND a.attname = 'token')
                     OR (c.relname = 'sandbox_leases' AND a.attname NOT IN
                         ('tenant_id','project_id','id','sandbox_id','operation_id','node_id',
-                         'generation','fencing_token','cpu_millis','memory_mib','disk_mib','expires_at'))
+                         'generation','fencing_token','cpu_millis','memory_mib','disk_mib','expires_at','stored'))
                     OR (c.relname = 'outbox' AND a.attname NOT IN
                         ('tenant_id','project_id','id','operation_id','version','topic'))
                     OR (c.relname = 'operation_events' AND a.attname = 'recorded_at')
@@ -75,7 +78,7 @@ SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
                         OR (c.relname = 'sandbox_operations' AND a.attname = 'fencing_token')
                         OR (c.relname = 'placement_nodes' AND a.attname IN
                             ('used_cpu','used_memory','used_disk','used_slots'))
-                        OR (c.relname = 'sandbox_leases' AND a.attname IN ('expires_at','released_at','pending_challenge','pending_until','renewal_due'))
+                        OR (c.relname = 'sandbox_leases' AND a.attname IN ('expires_at','released_at','pending_challenge','pending_until','renewal_due','retained_disk','checkpoint'))
                     ))
                     OR (c.relname = 'outbox' AND a.attname IN
                         ('token','lease_until','delivered_at'))
