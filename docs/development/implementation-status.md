@@ -206,8 +206,13 @@ passed authenticated recovery, four corruption cases, cleanup and all
   included in the Python total. All 52 snapshot checks passed.
   `just dev-postgres` served readiness and an authenticated list and
   shut down with its private cluster. See [local setup](local-development.md#postgresql-http-model).
-- [ ] Run the [signed Linux worker exercise](../../tests/conformance/runtime/flash/lease.rs)
-  with real KVM, service replacement, broker loss and the full 21,000-cycle regression.
+- [x] [8e4cea0](https://github.com/tanzil7890/orion/commit/8e4cea0f6c0303dbf2ad051d75ed5f21bf21125b)
+  passed [signed renewal, stop, expiry, fenced replacement, broker loss
+  and 21,000 KVM lifecycles](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576620).
+  The separate [runner isolation job](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576281)
+  verified recovery after node and runner loss. On the same revision the
+  [physical M3](../benchmarks/flash-apple.md#milestone-6-regression-on-the-m3)
+  passed 1,000 VM lifetimes and 100,000 warm Wasm calls without failures.
 - [ ] The model owns metadata only. Managed KVM is ephemeral. No shared
   writer transfer, live database-backed checkpoint handoff, fleet failover
   or production HTTP admission is qualified.

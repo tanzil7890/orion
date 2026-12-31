@@ -127,3 +127,34 @@ dominate this workload. The benchmark verifies the inputs and signs once
 under the checkout lock, then keeps each VM in a separate process. No
 service, HTTP transport, durable storage, broker, multi-tenant traffic or
 production latency guarantee is part of this measurement.
+
+## Milestone 6 regression on the M3
+
+On December 31, 2026 UTC, [8e4cea0](https://github.com/tanzil7890/orion/commit/8e4cea0f6c0303dbf2ad051d75ed5f21bf21125b)
+passed native verification and returned 42 for the documented double
+module. The same machine, image digest, release configuration and sampling
+method above completed `just benchmark-mac 1000` with zero failures.
+This measures the direct signed host path. It excludes the PostgreSQL
+model and the Linux service. Times are in microseconds except for the
+two resource rows. The worker maximum includes an outlier retained as
+observed. This run does not establish its cause.
+
+| Stage | Count | Min | Mean | Median | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create VM and load guest | 1,000 | 772.292 | 842.377 | 821.876 | 942.583 | 1,175.084 | 2,553.833 |
+| Seed guest | 1,000 | 36.333 | 43.077 | 41.270 | 52.000 | 66.875 | 115.625 |
+| First counter read | 1,000 | 10.667 | 11.925 | 11.625 | 13.958 | 15.458 | 18.125 |
+| Snapshot | 1,000 | 61.709 | 66.755 | 65.542 | 74.458 | 80.917 | 130.959 |
+| Restore | 1,000 | 15.417 | 19.068 | 18.292 | 26.000 | 29.333 | 42.167 |
+| Refresh identity | 1,000 | 52.500 | 61.186 | 58.270 | 69.125 | 86.333 | 423.500 |
+| First Wasm | 1,000 | 54.250 | 62.398 | 60.792 | 75.667 | 86.792 | 100.667 |
+| Warm Wasm | 100,000 | 12.083 | 12.939 | 12.625 | 14.667 | 16.708 | 77.625 |
+| Release through exit | 1,000 | 339.333 | 398.527 | 385.000 | 481.125 | 634.292 | 953.084 |
+| Complete worker | 1,000 | 6,593.750 | 7,458.613 | 7,159.625 | 8,124.000 | 9,020.750 | 186,566.625 |
+| Worker CPU time | 1,000 | 5,205.000 | 5,604.199 | 5,499.000 | 6,244.000 | 6,964.000 | 10,676.000 |
+| CPU (% of one core) | 1,000 | 5.720 | 76.870 | 76.980 | 78.440 | 80.140 | 82.050 |
+| Peak worker RSS (MiB) | 1,000 | 14.078 | 14.157 | 14.156 | 14.188 | 14.203 | 14.375 |
+
+With cached inputs, dependency preparation took 134.7 ms, guest build
+and validation 100.5 ms, host tests and build 208.1 ms and signing and
+verification 57.1 ms. These stages ran once outside the timing samples.
