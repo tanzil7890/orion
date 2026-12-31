@@ -128,10 +128,9 @@ verified node. Draining blocks reservation and new dispatch. Repeatedly
 call `reap_one` per authorized scope until it returns `None` to reclaim
 expired work after the five-second safety interval. A concurrent change
 can return `stale_fence`. Reinspect the grant. A completed create remains
-charged while its lease is live. New intents are refused while assigned.
-The current adapter has no background sweeper, live hibernate, checkpoint
-resume or early handoff of a running writer. The API does not issue
-these leases to the Linux runner.
+charged while its lease is live. Only the scheduler may withdraw an
+enrolled assignment. Callers must drive the sweeper and reconciliation.
+The HTTP model does not issue leases to Linux workers.
 
 ## Signed node activation
 
@@ -142,10 +141,11 @@ The `dev-reconcile` libraries are excluded from release builds. See
 
 ### Provision and check a node
 
-Apply [migration 5](../../migrations/control/0005_node_authority.sql).
+Apply migrations through [version 7](../../migrations/control/0007_managed_checkpoints.sql).
 Use the [restricted grants](../../tests/integration/postgres/fixture.rs).
-Add scheduler UPDATE on `pending_challenge`, `pending_until` and
-`renewal_due` only. The application role has no lease privileges.
+Alongside the version 5 challenge and renewal columns, grant only the
+scheduler INSERT on `stored` and UPDATE on `retained_disk` and `checkpoint`.
+The application role has no lease privileges.
 Keep registration separate from the scheduler. A node never receives
 a database connection. Keep development keys ephemeral and distinct.
 
@@ -175,9 +175,9 @@ transaction with a limit of 1–64. Use the last operation ID as the next
 cursor. Restart the scan at the beginning after a full pass. Each
 [step](../../services/orion-control/src/wiring/reconcile.rs) rechecks
 the grant before acting. Supply trusted placement requirements and a
-private endpoint for the assigned node. Only Flash creates, including
-compatible automatic selection, are eligible. The first turn reserves
-capacity and issues one start. Later turns inspect an unresolved effect
+private endpoint for the assigned node. Flash creates, including
+compatible automatic selection, and eligible same-node resumes can
+reserve capacity. The first turn issues one start or restore. Later turns inspect an unresolved effect
 or renew a confirmed live assignment. The scheduler never calls the
 runner while a transaction is open.
 
@@ -195,15 +195,32 @@ in a live installation.
 Use `Reconciler::request_stop` with the exact enrolled lease and current
 resource version. Continue scanning and stepping after a restart.
 `delete_one_stopped` completes only explicit pending deletion after a
-confirmed stop on an eligible ephemeral node. A missing receipt retains
+confirmed ephemeral stop or confirmed managed storage retirement.
+A missing receipt retains
 authority pending inspection or safe expiry. The [managed Linux adapter](../adr/0030-managed-flash-leases.md)
 uses a separate signed broker channel and process handle.
 
 These are caller-driven development adapters. The
 [restart fixture](../../tests/chaos/control-restart/restart.rs) crashes
 the controller and node together while a bounded child holds a slot.
-It executes no guest code. The isolated KVM path, the PostgreSQL model worker and broker-owned
-checkpoint recovery have separate qualification tests.
+It executes no guest code. The [isolated Linux test](../../tests/conformance/runtime/flash/recovery.py)
+runs a real KVM guest under the PostgreSQL controller.
+
+### Managed checkpoint handoff
+
+Use an enrolled Flash v2 profile with durable checkpoint support, no
+filesystem or network, and at least 127 MiB storage plus the artifact
+reservation. On a successful assignment call `request_hibernate` with its
+exact lease and current resource version. Continue stepping the writer's
+operation ID. A separate hibernate operation becomes successful only
+after the node attests both durable publication and worker exit.
+The sleeping lease retains its disk charge. Call `request_resume` with
+the sandbox ID and new resource version, then step the returned operation
+ID with unchanged requirements. The scheduler derives the node and
+checkpoint from the previous lease. On a lost response always scan for
+the outstanding writer and inspect it before taking further action.
+See [ADR 0032](../adr/0032-managed-checkpoint-handoff.md) for the independent
+broker check, failure boundaries and deletion procedure.
 
 ## Verification and recovery
 

@@ -3429,8 +3429,11 @@ supports a separate [durable HTTP model](docs/adr/0031-postgres-development-http
 - [x] [Managed ephemeral Linux Flash](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576620) passed signed renewal,
   independent expiry under agent pause, process exit verification, fenced
   replacement and broker loss. See [ADR 0030](docs/adr/0030-managed-flash-leases.md).
-- [ ] End-to-end controller and node recovery with live workers, independently
-  fenced storage and broker-backed checkpoint handoff remain open.
+- [x] [Migration 7 and managed lifecycle recovery](tests/chaos/control-restart/checkpoint.rs)
+  with PostgreSQL 16 and a controlled slot. The broker's independent
+  writer record and one-use handoff passed portable tests.
+- [ ] Qualify [database-controlled recovery with real Linux KVM](tests/conformance/runtime/flash/recovery.py)
+  under [the same-node storage contract](docs/adr/0032-managed-checkpoint-handoff.md).
   Keep production serving disabled.
 
 ### Goal
@@ -5037,7 +5040,7 @@ not mark a production gate as passed.
 - [x] Milestone 6 package 26. [Placement decisions](crates/orion-placement/src) and [fenced ownership](crates/orion-store/src/leases.rs). Run `just test-postgres`.
 - [x] Milestone 6 package 27. [Registration](crates/orion-store/src/nodes.rs), [reconciliation](services/orion-control/src/wiring/reconcile.rs) and [node journal](services/orion-node/src/activation/journal.rs). Run `just test-postgres`.
 - [x] Milestone 6 follow-up. [Scoped PostgreSQL pages](tests/integration/postgres/pages.rs), [HTTP crash and outage recovery](tests/contract/postgres_http_test.py) and [signed withdrawal](tests/chaos/control-restart/stop.rs). Run `just dev-postgres` for the temporary model.
-- [ ] Next, [finish the Milestone 6 exit checks](docs/development/implementation-status.md#milestone-6-handoff) before package 28. Join the verified Linux and PostgreSQL paths and qualify live service recovery and fenced checkpoint handoff.
+- [ ] Next, [finish the Milestone 6 exit checks](docs/development/implementation-status.md#milestone-6-handoff) before package 28. Confirm the new private Linux deployment passes service loss and same-node handoff on real KVM.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

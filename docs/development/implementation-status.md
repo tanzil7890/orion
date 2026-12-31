@@ -213,21 +213,22 @@ passed authenticated recovery, four corruption cases, cleanup and all
   verified recovery after node and runner loss. On the same revision the
   [physical M3](../benchmarks/flash-apple.md#milestone-6-regression-on-the-m3)
   passed 1,000 VM lifetimes and 100,000 warm Wasm calls without failures.
-- [ ] The model owns metadata only. Managed KVM is ephemeral. No shared
-  writer transfer, live database-backed checkpoint handoff, fleet failover
-  or production HTTP admission is qualified.
+- [x] [Migration 7](../../migrations/control/0007_managed_checkpoints.sql) and
+  [signed capture and restore tests](../../tests/chaos/control-restart/checkpoint.rs)
+  passed with PostgreSQL 16.16 and a controlled slot. Rollback preserves
+  the sleeping writer's disk charge. An unproven exit cannot release it.
+- [x] The [broker's independent writer record](../../services/orion-broker/src/managed.rs)
+  passed portable restart, tamper, exclusive ownership, interrupted
+  transition and retirement tests. See [ADR 0032](../adr/0032-managed-checkpoint-handoff.md).
+- [ ] Confirm [live database-controlled recovery](../../tests/conformance/runtime/flash/recovery.py)
+  on the isolated KVM host. The HTTP model remains separate. Production
+  serving and cross-host recovery remain disabled.
 
 ### Next work package
 
-**Finish Milestone 6 before package 28.** Join the PostgreSQL
-[controller](../../services/orion-control/src/wiring/reconcile.rs) and
-[managed worker](../../services/orion-node/src/flash/live.rs) in one
-private qualification deployment. Exercise control and node service loss
-during a live assignment. Keep the node journal on persistent private
-storage and treat the loss of a process handle as uncertain. Verify
-independent storage fencing, broker commit evidence and one-use checkpoint
-eligibility before enabling managed hibernate, resume or storage deletion.
-Keep the database off the execution path and the public serving gate closed.
+**Finish Milestone 6 before package 28.** Require real Linux evidence of
+controller loss, agent restart, broker restart, PostgreSQL outage,
+one-use restore, stale access rejection, deletion and conservative expiry.
 
 Follow [database recovery](../operations/database-failover.md). Run
 `just test-postgres`, `just test-mac`, `just test-snapshot`, `just security`,

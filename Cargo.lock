@@ -673,6 +673,7 @@ dependencies = [
  "orion-store",
  "postgres",
  "ring",
+ "rustix",
  "serde",
  "serde_json",
  "subtle",

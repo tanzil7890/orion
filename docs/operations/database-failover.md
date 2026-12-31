@@ -18,7 +18,7 @@ Production promotion, replication lag and disaster recovery remain unqualified.
    or an empty worker directory cannot establish a safe lease deadline.
 4. With the owner, verify the database identity, applied migration hashes
    and scoped grants. Use the reviewed migration runner. Never edit applied
-   SQL or downgrade the ledger. Keep version 6 on rollback and use a
+   SQL or downgrade the ledger. Keep version 7 on rollback and use a
    compatible binary. After a logical restore into a different cluster,
    discard ephemeral page tokens, regenerate inserted transaction IDs on
    import and verify ordering and sequence high-water marks before listing.
@@ -30,7 +30,14 @@ Production promotion, replication lag and disaster recovery remain unqualified.
    through the signed peer. A missing renewal response cannot extend local
    authority. Reap only when the authoritative grant and safety margin
    have elapsed. Quarantine unresolved identities.
-6. Check journal order, pending events, lease charges, scope isolation and
+6. For a [managed checkpoint](../adr/0032-managed-checkpoint-handoff.md),
+   preserve the broker registry, including retirement records, separately
+   from the encrypted data. Resolve a lost reply only through inspection
+   of the exact assignment. Loss of the agent's process handle, a partial
+   storage transition or disputed disk charge requires quarantine. Reaping
+   compute does not prove disk cleanup. Never manually clear a charge,
+   copy a receipt to another node or roll back the writer record.
+7. Check journal order, pending events, lease charges, scope isolation and
    observed generations. Reopen admission only after reconciliation.
    Escalate conflicting writers, missing evidence or compromised keys.
 

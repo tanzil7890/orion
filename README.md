@@ -85,8 +85,11 @@ model. It supports durable request keys, version checks and scoped pagination.
 Stopping the demo removes its private cluster. For a retained database see
 [the development guide](docs/development/local-development.md#postgresql-http-model).
 `just dev-mac` keeps the original in-memory behavior. Neither model runs a VM.
-[Managed Linux Flash](docs/adr/0030-managed-flash-leases.md) has a separate
-signed renewal and stop path for ephemeral workers.
+The isolated Linux workflow exercises [managed Flash](docs/adr/0030-managed-flash-leases.md)
+with real KVM workers. Its [private recovery test](tests/conformance/runtime/flash/recovery.py)
+drives signed lifecycle commands from PostgreSQL and checks
+[same-node checkpoint handoff](docs/adr/0032-managed-checkpoint-handoff.md).
+Production serving remains disabled.
 
 ## Snapshot storage development
 

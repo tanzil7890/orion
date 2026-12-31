@@ -43,7 +43,10 @@ cover concurrent insertion, expiration, reuse and tenant isolation. The
 loopback contract through a peer-authenticated login, interrupts the
 binary before each modeled transition and denies the login during an
 outage. The signed stop suite checks withdrawal, late receipts and
-ephemeral deletion. Release checks exclude both dev-reconcile libraries
+ephemeral deletion. [Migration 7](../../migrations/control/0007_managed_checkpoints.sql)
+and [stored lifecycle tests](../../tests/chaos/control-restart/checkpoint.rs)
+exercise retained disk, scoped capture, rollback, lost replies and expiry.
+Release checks exclude both dev-reconcile libraries
 and the PostgreSQL HTTP model.
 
 The isolated Linux job builds the [managed lease exercise](../../tests/conformance/runtime/flash/lease.rs)
@@ -52,6 +55,22 @@ state across renewal, stop the original worker, demonstrate independent
 expiry while the agent is paused, reject stale access to the replacement,
 and fail closed after broker loss. Keep the authenticated HTTP checkpoint
 suite and the separate 21,000-cycle regression run.
+
+The same Linux job runs the [database-controlled KVM suite](../../tests/conformance/runtime/flash/recovery.py).
+It starts an additional private, peer-authenticated Unix-only cluster with
+the installed PostgreSQL server on the disposable image. It requires a
+real server and KVM. A provisioning process creates two signing identities
+and restricted database roles. The controller and node exchange signed
+messages over a private socket with peer credentials. The controller exits
+after launch, capture, restore and stop, before receipt acceptance. Fresh
+processes must rediscover work through PostgreSQL. Guest reads must still
+succeed with the database shut down under a live lease. The test restarts the
+database, agent and broker during sleep, checks the signed receipt digest,
+verifies restored state and fresh identities, denies a stale call and
+requires a durable retirement record. A separate live agent crash must
+leave storage charged after compute expiry. These failure injections are
+limited to a fresh GitHub-hosted VM. See [ADR 0032](../adr/0032-managed-checkpoint-handoff.md).
+
 The suite deliberately disconnects one client. A termination log in that test
 is expected. A failed test, unsupported toolchain or missing server fails CI.
 
@@ -116,6 +135,6 @@ gh run list --branch main --commit "$(git rev-parse origin/main)"
 
 Confirm each run's head SHA and inspect the job steps. Both isolated jobs
 must run on disposable GitHub hosts. Check the enforced Linux controls,
-KVM boot and refusal, authenticated API and broker recovery, the 21,000
+KVM boot and refusal, authenticated API, broker and database recovery, the 21,000
 lifecycles, regression thresholds and subsequent development smoke test.
 An ordinary green repository build alone does not cover those jobs.
