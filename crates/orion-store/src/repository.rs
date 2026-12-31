@@ -245,7 +245,9 @@ impl<'a> Repository<'a> {
         now: u64,
     ) -> Result<Lifecycle> {
         let sandbox = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?;
-        if sandbox.assignment_generation == Some(sandbox.lifecycle.metadata.generation) {
+        if sandbox.assigned_node.is_some()
+            || sandbox.assignment_generation == Some(sandbox.lifecycle.metadata.generation)
+        {
             return Err(Code::StaleFence);
         }
         let current = sandbox.lifecycle;
@@ -296,16 +298,26 @@ impl<'a> Repository<'a> {
 
     pub fn advance(&mut self, id: OperationId, event: Event, now: u64) -> Result<Operation> {
         let (current, row) = self.lock_current(id)?;
-        if current.assignment_generation == Some(current.lifecycle.metadata.generation) {
+        if current.assigned_node.is_some()
+            || current.assignment_generation == Some(current.lifecycle.metadata.generation)
+        {
             return Err(Code::StaleFence);
         }
         self.change(|repo| repo.apply(&current.lifecycle, &row, event, now))
     }
 
     pub(crate) fn authorized(current: &Lifecycle, row: &Row, op: &Operation) -> Result<bool> {
+        Self::authorized_generation(current, row, op, current.metadata.generation)
+    }
+
+    pub(crate) fn authorized_generation(
+        current: &Lifecycle,
+        row: &Row,
+        op: &Operation,
+        generation: Generation,
+    ) -> Result<bool> {
         Ok(op.resource_id == current.metadata.id
-            && row.try_get::<_, i64>("generation").map_err(database)?
-                == counter(current.metadata.generation.get())?
+            && row.try_get::<_, i64>("generation").map_err(database)? == counter(generation.get())?
             && row.try_get::<_, i64>("fencing_token").map_err(database)?
                 == counter(current.fence.get())?)
     }

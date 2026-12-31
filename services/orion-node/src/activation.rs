@@ -88,6 +88,11 @@ pub trait Runner {
     fn start(&mut self, command: &Command, deadline: Deadline) -> Result<Status>;
     fn inspect(&mut self, command: &Command) -> Result<Status>;
     fn renew(&mut self, command: &Command, deadline: Deadline) -> Result<Status>;
+    /// Withdraw only the exact assignment. An unsupported or interrupted
+    /// stop retains authority until inspection proves quiescence or expiry.
+    fn stop(&mut self, _command: &Command) -> Result<Status> {
+        Err(Code::UnsupportedCapability)
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -96,6 +101,7 @@ enum History {
     // A previously unknown command was inspected before any Start.
     InspectionOnly,
     Started,
+    Stopping,
     Stopped,
 }
 
@@ -223,7 +229,7 @@ impl<R: Runner> Agent<R> {
         self.pending = None;
         let deadline = Deadline::issue(sent, cmd.budget_ms)?;
         validate(&self.node, &cmd)?;
-        if cmd.action != Action::Inspect
+        if matches!(cmd.action, Action::Start | Action::Renew)
             && (!self.healthy() || (self.node.draining && cmd.action == Action::Start))
         {
             return Err(Code::Unavailable);
@@ -252,6 +258,21 @@ impl<R: Runner> Agent<R> {
                         self.runner.renew(&cmd, deadline).unwrap_or(Status::Unknown)
                     }
                     other => other,
+                }
+            }
+            Action::Stop => {
+                if existing != History::Started {
+                    return Err(Code::StaleFence);
+                }
+                // A crash here must never restore the ability to renew.
+                // Only inspection can resolve an interrupted withdrawal.
+                self.journal.intent(&cmd, bytes)?;
+                if deadline.expired() {
+                    return Err(Code::DeadlineExceeded);
+                }
+                match self.runner.stop(&cmd) {
+                    Ok(Status::Stopped) => Status::Stopped,
+                    _ => Status::Unknown,
                 }
             }
             Action::Inspect => {
@@ -325,6 +346,8 @@ impl<R: Runner> Agent<R> {
                 History::Stopped
             } else if entry.command.action == Action::Inspect {
                 History::InspectionOnly
+            } else if entry.command.action == Action::Stop {
+                History::Stopping
             } else {
                 History::Started
             });

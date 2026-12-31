@@ -1,6 +1,6 @@
 //! A caller drives a bounded turn for an authorized project and operation.
 //! No node exchange or external side effect occurs under a database lock.
-use orion_domain::{OperationId, RequestId, Scope};
+use orion_domain::{OperationId, RequestId, ResourceVersion, Scope};
 use orion_errors::{Code, Result};
 use orion_placement::{Lease, Requirements};
 use orion_protocol::activation::{Outcome, Signer};
@@ -19,8 +19,21 @@ pub struct Reconciler<'a> {
 }
 
 impl Reconciler<'_> {
+    /// Withdraw the exact enrolled writer before any node I/O. Discovery
+    /// and step can resume this work even if the controller exits here.
+    pub fn request_stop(
+        &self,
+        scope: Scope,
+        lease: Lease,
+        expected: ResourceVersion,
+    ) -> Result<()> {
+        self.scheduler
+            .transaction(scope, |r| r.request_stop(lease, expected).map(drop))
+    }
+
     /// For new creates, 'needs' must come from admission. Only an enrolled
-    /// node is eligible. Already dispatched creates can only be inspected.
+    /// node is eligible. Ambiguous effects can only be inspected. A
+    /// withdrawing lease can be stopped or inspected but never renewed.
     pub fn step(
         &self,
         scope: Scope,

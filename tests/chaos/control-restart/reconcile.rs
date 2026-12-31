@@ -4,6 +4,7 @@
 mod fixture;
 #[path = "../../integration/postgres/profile.rs"]
 mod profile;
+mod stop;
 mod worker;
 use fixture::Fixture;
 use orion_control::wiring::reconcile::{Endpoint, Reconciler};
@@ -42,13 +43,15 @@ struct Lab {
 
 impl Lab {
     fn new() -> Result<Self> {
+        Self::with_profile(profile::node(SLOT), profile::spec())
+    }
+    fn with_profile(node: Node, spec: SandboxSpec) -> Result<Self> {
         let db = Fixture::new();
-        let node = profile::node(SLOT);
         let key = signer();
         nodes::enroll(&mut db.owner(), &node, Signer::from_pkcs8(&key)?.public())?;
         let op = db
             .pool(1)
-            .transaction(db.scope, |r| r.create(&profile::spec(), [3; 32], 10))?;
+            .transaction(db.scope, |r| r.create(&spec, [3; 32], 10))?;
         let work = tempfile::tempdir().unwrap();
         fs::DirBuilder::new()
             .mode(0o700)
@@ -160,6 +163,11 @@ impl Runner for Slot {
         }
         self.0 = Some((c.lease, d));
         self.inspect(c)
+    }
+    fn stop(&mut self, c: &Command) -> Result<Status> {
+        self.inspect(c)?;
+        self.0 = None;
+        Ok(Status::Stopped)
     }
 }
 

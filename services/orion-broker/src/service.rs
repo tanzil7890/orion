@@ -4,7 +4,7 @@ use crate::{
 };
 use orion_errors::{Code, Result};
 use orion_policy::{Issuer, Verified};
-use orion_protocol::{Channel, flash::*, monotonic_ms, read_frame, write_frame};
+use orion_protocol::{Channel, flash::*, read_frame, write_frame};
 use orion_snapshot::{Lineage, RestoreCheck, SafePoint};
 use ring::signature::KeyPair;
 use std::{
@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 const BASE: &str = "/var/lib/orion-broker";
 const SOCK: &str = "/run/orion-broker/broker.sock";
 fn until(ms: u64) -> Instant {
-    Instant::now() + Duration::from_millis(ms.saturating_sub(monotonic_ms()))
+    Instant::now() + Duration::from_millis(ms.saturating_sub(boot_ms()))
 }
 fn denied<T>(_: T) -> io::Error {
     io::ErrorKind::PermissionDenied.into()
@@ -85,7 +85,7 @@ impl Broker {
                 let workspace = s.calls.checkpoint(end)?;
                 let keys = &self.vault.keys;
                 let revalidate = || {
-                    self.policy.check(cmd, monotonic_ms())?;
+                    self.policy.check(cmd, boot_ms())?;
                     if self.vault.context(dir, cmd.lease, digest)? != context {
                         return Err(Code::Forbidden);
                     }
@@ -146,6 +146,7 @@ impl Broker {
             }
             Action::CheckClone | Action::Rewind => orion_secret_broker::allow_copy(&s.dir)?,
             Action::Module { .. } | Action::Exec { .. } | Action::Create => {}
+            Action::Inspect | Action::Renew { .. } => return Err(Code::Forbidden),
         }
         Ok(out)
     }
@@ -155,12 +156,24 @@ impl Broker {
         let mut session = None;
         for sequence in 0..=MAX_CALLS + 1 {
             let cmd: Command = read_frame(&mut ch)?;
-            let now = monotonic_ms();
+            let now = boot_ms();
             cmd.check(owner, sequence, now).map_err(denied)?;
             self.policy.check(&cmd, now).map_err(denied)?;
             ch.until(until(cmd.deadline));
+            // Signed activation uses this broker for authentication only.
+            // It never opens or creates a workspace, even after process loss.
+            if cmd.assignment.is_some() {
+                cmd.check_limits(boot_ms()).map_err(denied)?;
+                reply(&mut ch, &cmd, Ok(Streams::default()))?;
+                if matches!(cmd.action, Action::Terminate) {
+                    break;
+                }
+                owner = Some(cmd.accepted_owner());
+                ch.until(until(cmd.accepted_expiry()));
+                continue;
+            }
             if owner.is_none() {
-                owner = Some((cmd.lease, cmd.expires));
+                owner = Some(cmd.owner());
                 session = Some(match self.open(&cmd) {
                     Ok(s) => s,
                     Err(e) => return reply(&mut ch, &cmd, Err(e)),

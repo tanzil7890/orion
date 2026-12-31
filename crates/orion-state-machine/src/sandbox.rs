@@ -53,6 +53,24 @@ impl Lifecycle {
         next.metadata.generation = self.metadata.generation.next()?;
         Ok(next)
     }
+    /// Scheduler withdrawal does not introduce a public operation kind.
+    /// The original assignment remains charged until the runner stops.
+    pub fn request_stop(&self, expected: ResourceVersion, now: u64) -> Result<Self> {
+        if expected != self.metadata.resource_version {
+            return Err(Code::PreconditionFailed);
+        }
+        if self.desired_state != Desired::Running
+            || self.status.phase != Phase::Ready
+            || self.status.observed_generation != Some(self.metadata.generation)
+        {
+            return Err(Code::Conflict);
+        }
+        let mut next = self.changed(now)?;
+        next.desired_state = Desired::Stopped;
+        next.metadata.generation = self.metadata.generation.next()?;
+        next.observe(next.metadata.generation, next.fence, Phase::Stopping, now)
+    }
+
     pub fn observe(
         &self,
         generation: Generation,

@@ -32,6 +32,7 @@ pub enum Action {
     Start,
     Inspect,
     Renew,
+    Stop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

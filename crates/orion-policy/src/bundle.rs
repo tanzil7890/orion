@@ -26,10 +26,11 @@ pub struct Verified {
 fn signed_bytes(cmd: &Command, digest: &str) -> Result<Vec<u8>> {
     // Canonical tuple of typed fields. No maps, free-form roles or wall-clock extension.
     serde_json::to_vec(&(
-        "orion.route.v1",
+        "orion.route.v2",
         Hello::current(),
         digest,
         cmd.lease,
+        cmd.assignment,
         cmd.expires,
         cmd.deadline,
         cmd.sequence,
@@ -42,15 +43,7 @@ fn check(policy: &Policy, cmd: &Command, now: u64) -> Result<()> {
     if cmd.lease.scope.project != policy.project {
         return Err(Code::Forbidden);
     }
-    if cmd.expires <= now
-        || cmd.expires > now.saturating_add(30000)
-        || cmd.deadline <= now
-        || cmd.deadline > cmd.expires
-        || cmd.deadline > now.saturating_add(3000)
-    {
-        return Err(Code::DeadlineExceeded);
-    }
-    cmd.action.validate()?;
+    cmd.check_limits(now)?;
     if let Some(grant) = cmd.action.grant() {
         policy.authorize(grant)?
     }

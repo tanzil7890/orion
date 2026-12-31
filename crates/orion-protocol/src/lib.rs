@@ -1,7 +1,7 @@
 //! Bounded local-only frames for the development fixture and the fixed Flash component.
 #[cfg(feature = "activation")]
 pub mod activation;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 pub mod flash;
 mod framing;
 mod isolation;

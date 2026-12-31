@@ -54,6 +54,7 @@ fn bind_scope_request_and_expiry() {
     };
     let mut c = Command {
         lease,
+        assignment: None,
         expires: 2000,
         deadline: 500,
         sequence: 0,
@@ -67,6 +68,21 @@ fn bind_scope_request_and_expiry() {
     assert_eq!(v.check(&c, 500), Err(Code::DeadlineExceeded));
     c.lease.scope.org = OrganizationId::generate();
     assert!(v.check(&c, 10).is_err());
+    c.assignment = Some([1; 32]);
+    c.action = Action::Renew { until: 10_000 };
+    issuer.bind(&mut c, 10).unwrap();
+    v.check(&c, 11).unwrap();
+    c.assignment = Some([2; 32]);
+    assert_eq!(v.check(&c, 11), Err(Code::Forbidden));
+    c.assignment = Some([1; 32]);
+    c.expires -= 1;
+    assert_eq!(v.check(&c, 11), Err(Code::Forbidden));
+    c.expires += 1;
+    c.action = Action::Renew { until: 10_001 };
+    assert_eq!(v.check(&c, 11), Err(Code::Forbidden));
+    c.action = Action::Terminate;
+    assert_eq!(v.check(&c, 11), Err(Code::Forbidden));
+    c.assignment = None;
     c.lease.scope.project = ProjectId::generate();
     assert!(issuer.bind(&mut c, 10).is_err());
     c.lease = lease;

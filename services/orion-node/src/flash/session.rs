@@ -6,7 +6,7 @@ use std::{
     collections::HashSet,
     net::Shutdown,
     os::unix::net::UnixStream,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 #[derive(Default)]
@@ -17,7 +17,8 @@ struct History {
 pub struct Session {
     pub issuer: Option<Arc<orion_policy::Issuer>>,
     pub lease: Lease,
-    expires: u64,
+    assignment: Option<[u8; 32]>,
+    expires: AtomicU64,
     stream: UnixStream,
     retired: AtomicBool,
     active: Mutex<Option<RequestId>>,
@@ -29,15 +30,34 @@ impl Session {
             stream,
             issuer: None,
             lease,
-            expires: monotonic_ms() + LEASE_MS,
+            assignment: None,
+            expires: AtomicU64::new(boot_ms() + LEASE_MS),
             retired: AtomicBool::new(false),
             active: Mutex::new(None),
             history: Mutex::new(History::default()),
         }
     }
+    #[cfg(feature = "dev-reconcile")]
+    pub fn managed(
+        stream: UnixStream,
+        lease: Lease,
+        assignment: [u8; 32],
+        expires: u64,
+        issuer: Arc<orion_policy::Issuer>,
+    ) -> Self {
+        Self {
+            issuer: Some(issuer),
+            assignment: Some(assignment),
+            expires: AtomicU64::new(expires),
+            ..Self::new(stream, lease)
+        }
+    }
+    pub fn expires(&self) -> u64 {
+        self.expires.load(Ordering::Acquire)
+    }
     pub fn alive(&self) -> bool {
         !self.retired.load(Ordering::Acquire)
-            && monotonic_ms() < self.expires
+            && boot_ms() < self.expires()
             && self
                 .active
                 .lock()
@@ -72,14 +92,16 @@ impl Session {
         if !(10..=3000).contains(&timeout) {
             return Err(Code::InvalidArgument);
         }
-        let now = monotonic_ms();
-        if now + timeout > self.expires {
+        let now = boot_ms();
+        let expires = self.expires();
+        if now + timeout > expires {
             return Err(Code::DeadlineExceeded);
         }
         let mut cmd = Command {
             proof: None,
             lease: self.lease,
-            expires: self.expires,
+            assignment: self.assignment,
+            expires,
             deadline: now + timeout,
             sequence: h.next,
             id,
@@ -87,7 +109,13 @@ impl Session {
         };
         if let Some(authority) = &self.issuer {
             authority.bind(&mut cmd, now)?
-        } else if cmd.action.grant().is_some() || matches!(cmd.action, Action::Discard) {
+        } else if self.assignment.is_some()
+            || cmd.action.grant().is_some()
+            || matches!(
+                cmd.action,
+                Action::Discard | Action::Inspect | Action::Renew { .. }
+            )
+        {
             return Err(Code::UnsupportedCapability);
         }
         if serde_json::to_vec(&cmd)
@@ -117,10 +145,20 @@ impl Session {
         let mut result = response
             .map_err(|_| Code::OutcomeUnknown)
             .and_then(|reply| reply.verify(&cmd));
-        if self.retired.load(Ordering::Acquire) && result.is_ok() {
+        if (self.retired.load(Ordering::Acquire)
+            || (self.assignment.is_some() && boot_ms() >= cmd.deadline))
+            && result.is_ok()
+        {
             result = Err(Code::OutcomeUnknown)
         }
-        if !cmd.reusable(&result) {
+        if let Action::Renew { until } = cmd.action
+            && result.is_ok()
+        {
+            // The call lock still protects this stream. An ambiguous reply
+            // cannot authorize the next command using the longer deadline.
+            self.expires.store(until, Ordering::Release);
+        }
+        if !cmd.reusable(&result) || matches!(cmd.action, Action::Terminate) {
             self.retire()
         }
         result

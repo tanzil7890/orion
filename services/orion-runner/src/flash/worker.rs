@@ -1,12 +1,16 @@
 //! Native worker. The only consumer is the pinned, separately compiled host.
 use super::runtime::Flash;
 use orion_errors::{Code, Result};
-use orion_protocol::{Channel, flash::*, monotonic_ms, read_frame, write_frame};
+use orion_protocol::{Channel, flash::*, read_frame, write_frame};
 use orion_runtime_api::*;
 use std::{
     io,
     os::unix::net::UnixStream,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -14,17 +18,26 @@ use std::{
 #[path = "broker.rs"]
 mod broker;
 fn perform(runtime: &mut Flash, broker: &mut broker::Broker, cmd: &Command) -> Result<Streams> {
+    let authorized = broker.authorize(cmd)?;
+    // Broker I/O consumes the same budget. Never start guest work using a
+    // timestamp sampled before verification or across a suspend interval.
+    let now = boot_ms();
+    cmd.check_limits(now)?;
     let c = Context {
         scope: cmd.lease.scope,
         sandbox: cmd.lease.sandbox,
         generation: cmd.lease.generation,
         fence: cmd.lease.fence,
-        now: monotonic_ms(),
+        now,
         deadline: cmd.deadline,
         cancelled: false,
     };
-    let authorized = broker.authorize(cmd)?;
     match &cmd.action {
+        Action::Inspect | Action::Renew { .. } => {
+            if runtime.inspect(c)? != orion_domain::Phase::Ready {
+                return Err(Code::Unavailable);
+            }
+        }
         Action::Capability { .. } | Action::Discard | Action::CheckClone => return Ok(authorized),
         Action::Hibernate => {
             let image = runtime.checkpoint(c)?;
@@ -55,7 +68,38 @@ fn perform(runtime: &mut Flash, broker: &mut broker::Broker, cmd: &Command) -> R
     Ok(Streams::default())
 }
 fn until(ms: u64) -> Instant {
-    Instant::now() + Duration::from_millis(ms.saturating_sub(monotonic_ms()))
+    Instant::now() + Duration::from_millis(ms.saturating_sub(boot_ms()))
+}
+
+// A managed worker is a single-use process. Its own absolute stop timer
+// remains armed while idle, blocked in the SDK, or awaiting a partial frame.
+// An authenticated renewal can only move it forward, so waking at the old
+// expiry and rechecking cannot cause a late wake-up at the new one.
+fn watchdog(expires: u64) -> io::Result<Arc<AtomicU64>> {
+    use rustix::thread::{ClockId, Timespec, clock_nanosleep_absolute};
+    let deadline = Arc::new(AtomicU64::new(expires));
+    let timer = deadline.clone();
+    thread::Builder::new().spawn(move || {
+        loop {
+            let end = timer.load(Ordering::Acquire);
+            if boot_ms() >= end {
+                if timer.load(Ordering::Acquire) == end {
+                    std::process::exit(124)
+                }
+                continue;
+            }
+            let at = Timespec {
+                tv_sec: (end / 1000) as i64,
+                tv_nsec: ((end % 1000) * 1_000_000) as i64,
+            };
+            if let Err(e) = clock_nanosleep_absolute(ClockId::Boottime, &at)
+                && e != rustix::io::Errno::INTR
+            {
+                std::process::exit(124)
+            }
+        }
+    })?;
+    Ok(deadline)
 }
 pub fn run() -> io::Result<()> {
     let label = std::fs::read_to_string("/proc/self/attr/current")?;
@@ -102,12 +146,15 @@ pub fn run() -> io::Result<()> {
     write_frame(&mut channel, &Hello::current())?;
     let mut broker = broker::Broker::default();
     let mut owner = None;
+    let mut timer = None;
     channel.until(Instant::now() + Duration::from_secs(90));
     for sequence in 0..=MAX_CALLS + 1 {
         let cmd: Command = read_frame(&mut channel)?;
-        cmd.check(owner, sequence, monotonic_ms())
+        cmd.check(owner, sequence, boot_ms())
             .map_err(|_| io::ErrorKind::InvalidInput)?;
-        owner = Some((cmd.lease, cmd.expires));
+        if owner.is_none() && cmd.assignment.is_some() {
+            timer = Some(watchdog(cmd.expires)?);
+        }
         // Independent of SDK interrupt progress, including load/reseed and teardown.
         let hard = until(cmd.deadline + 100);
         let (tx, rx) = mpsc::channel::<()>();
@@ -124,11 +171,28 @@ pub fn run() -> io::Result<()> {
             drop(tx);
             result
         });
+        // Only the exact broker acknowledgement and a live VM under the
+        // existing grant can advance ownership. Never revive expired work.
+        if cmd.assignment.is_some() && result.is_ok() {
+            if let Action::Renew { until } = cmd.action {
+                let timer = timer.as_ref().ok_or(io::ErrorKind::PermissionDenied)?;
+                if boot_ms() >= cmd.deadline {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                timer.store(until, Ordering::Release);
+            }
+            if boot_ms() >= cmd.deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+        }
         let retire = matches!(
             cmd.action,
             Action::Terminate | Action::Discard | Action::Hibernate
         ) || !cmd.reusable(&result)
-            || (matches!(cmd.action, Action::Create | Action::Resume) && result.is_err());
+            || (matches!(
+                cmd.action,
+                Action::Create | Action::Resume | Action::Renew { .. } | Action::Inspect
+            ) && result.is_err());
         channel.until(hard);
         write_frame(
             &mut channel,
@@ -141,7 +205,8 @@ pub fn run() -> io::Result<()> {
         if retire {
             break;
         }
-        channel.until(until(cmd.expires));
+        owner = Some(cmd.accepted_owner());
+        channel.until(until(cmd.accepted_expiry()));
     }
     Ok(())
 }

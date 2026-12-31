@@ -37,6 +37,13 @@ impl Runner for Probe {
         self.status = Status::Ready(stop);
         Ok(self.status)
     }
+    fn stop(&mut self, _: &Command) -> Result<Status> {
+        if self.disconnected {
+            return Err(Code::OutcomeUnknown);
+        }
+        self.status = Status::Stopped;
+        Ok(self.status)
+    }
 }
 
 struct Fixture {
@@ -251,6 +258,37 @@ fn renewal_cannot_resurrect_an_expired_runner() -> Result<()> {
     f.agent.runner.status = Status::Stopped;
     assert_eq!(f.send(Action::Renew)?, Outcome::Stopped);
     assert_eq!(f.send(Action::Renew), Err(Code::StaleFence));
+    Ok(())
+}
+
+#[test]
+fn stop_intent_survives_restart_and_rejects_reactivation() -> Result<()> {
+    for disconnected in [false, true] {
+        let mut f = Fixture::new()?;
+        assert_eq!(f.send(Action::Stop), Err(Code::StaleFence));
+        assert_eq!(f.send(Action::Start)?, Outcome::Ready);
+        let renew = f.command(Action::Renew)?;
+        f.agent.runner.disconnected = disconnected;
+        let expected = if disconnected {
+            Outcome::Unknown
+        } else {
+            Outcome::Stopped
+        };
+        assert_eq!(f.send(Action::Stop)?, expected);
+        assert_eq!(
+            f.agent.apply(&f.control.sign(&renew)?),
+            Err(Code::StaleFence)
+        );
+        let mut f = f.restart()?;
+        f.agent.runner.disconnected = false;
+        assert_eq!(f.send(Action::Inspect)?, expected);
+        assert_eq!(f.send(Action::Renew), Err(Code::StaleFence));
+        assert_eq!(f.send(Action::Start), Err(Code::StaleFence));
+        assert_eq!(f.send(Action::Stop), Err(Code::StaleFence));
+        f.agent.runner.status = Status::Stopped;
+        assert_eq!(f.send(Action::Inspect)?, Outcome::Stopped);
+        assert_eq!(f.agent.runner.renewals, 0);
+    }
     Ok(())
 }
 
