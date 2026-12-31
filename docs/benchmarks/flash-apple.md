@@ -158,3 +158,32 @@ observed. This run does not establish its cause.
 With cached inputs, dependency preparation took 134.7 ms, guest build
 and validation 100.5 ms, host tests and build 208.1 ms and signing and
 verification 57.1 ms. These stages ran once outside the timing samples.
+
+## Managed recovery revision
+
+On December 31, 2026 UTC, the physical M3 above ran `just benchmark-mac 1000`
+at [d48f76d](https://github.com/tanzil7890/orion/commit/d48f76d636d8ae1f73d6b9e66180bc6f601369db)
+with zero failures. This measures the signed local VM using the same
+methodology. The PostgreSQL controller and Linux storage broker are
+outside these timings. Times are in microseconds except where indicated.
+
+| Stage | Count | Min | Mean | Median | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create VM and load guest | 1,000 | 794.125 | 934.008 | 870.042 | 1,070.875 | 2,188.500 | 20,264.625 |
+| Seed guest | 1,000 | 39.375 | 49.144 | 45.333 | 73.125 | 115.375 | 533.708 |
+| First counter read | 1,000 | 10.792 | 12.444 | 12.041 | 14.916 | 17.166 | 34.791 |
+| Snapshot | 1,000 | 62.000 | 69.933 | 67.959 | 80.625 | 99.375 | 137.875 |
+| Restore | 1,000 | 15.584 | 20.216 | 19.000 | 25.791 | 30.875 | 541.959 |
+| Refresh identity | 1,000 | 54.167 | 65.189 | 61.000 | 82.875 | 139.875 | 274.208 |
+| First Wasm | 1,000 | 55.250 | 66.462 | 64.062 | 82.917 | 117.167 | 172.292 |
+| Release through exit | 1,000 | 342.208 | 476.008 | 418.854 | 648.000 | 1,590.708 | 3,949.916 |
+| Complete worker | 1,000 | 7,140.083 | 8,375.821 | 7,849.145 | 9,748.167 | 12,460.625 | 235,527.417 |
+| Worker CPU time | 1,000 | 5,392.000 | 6,029.690 | 5,942.000 | 6,743.000 | 7,247.000 | 10,432.000 |
+| CPU (% of one core) | 1,000 | 4.430 | 74.410 | 75.700 | 77.370 | 79.630 | 80.890 |
+| Peak worker RSS (MiB) | 1,000 | 14.078 | 14.159 | 14.156 | 14.203 | 14.203 | 14.375 |
+| Warm Wasm | 100,000 | 11.542 | 13.475 | 12.708 | 15.083 | 18.666 | 2,189.625 |
+
+Cached dependency preparation took 342.8 ms, guest build and validation
+321.3 ms, host tests and build 311.5 ms and signing and verification
+56.4 ms, each measured once outside the VM samples. The maximum worker
+duration includes an observed 235.5 ms outlier. Its cause is unknown.
