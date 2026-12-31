@@ -20,7 +20,7 @@
 | 4 · Capability brokers | Complete for Flash v2 development | [Signed capabilities, customer Wasm and same-host checkpoint recovery](https://github.com/tanzil7890/orion/actions/runs/52632298906/job/162873470573) · [operator guide](docs/security/capability-model.md) |
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
-| 6 · Persistent control plane | Packages 24–27 verified for the development adapters | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
+| 6 · Persistent control plane | Packages 24–27 plus durable HTTP model and signed withdrawal verified in development | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
 | 7–15 · Regional edge through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -3399,7 +3399,7 @@ docs/adr/0015-content-addressed-local-cache.md
 ## Milestone 6 — Persistent Control Plane, Idempotency, Scheduler, and Reconciliation
 
 **In progress.** The [PostgreSQL 16 adapter](docs/architecture/control-plane.md)
-is verified separately from the in-memory API. Run `just test-postgres`.
+supports a separate [durable HTTP model](docs/adr/0031-postgres-development-http.md). Run `just test-postgres`.
 
 - [x] Steps 1–2 for current lifecycle metadata. Ordered schema migrations,
   scoped foreign keys, typed columns, indexes, transactions, sandbox and
@@ -3420,9 +3420,18 @@ is verified separately from the in-memory API. Run `just test-postgres`.
   on a private channel with an independently expiring process fixture.
 - [x] Steps 10 and 12–13 for this adapter. [Restart, partitions, stale replies,
   ambiguous renewals and scoped discovery](tests/chaos/control-restart/reconcile.rs).
-- [ ] Remaining Milestone 6 gates include live Linux runner renewal, HTTP
-  persistence and pagination, other lifecycle intents, fleet operation,
-  and recovery at every stage. Keep production serving disabled.
+- [x] Steps 9–10 for scheduler stop, stale receipt refusal and explicit
+  deletion after a confirmed [ephemeral stop](tests/chaos/control-restart/stop.rs).
+- [x] Steps 9 and 11–13 in the PostgreSQL development model. [HTTP restart
+  recovery](tests/contract/postgres_http_test.py), scoped pagination,
+  optimistic concurrency, outage handling and durable retries for modeled
+  create, hibernate, resume and delete.
+- [x] [Managed ephemeral Linux Flash](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576620) passed signed renewal,
+  independent expiry under agent pause, process exit verification, fenced
+  replacement and broker loss. See [ADR 0030](docs/adr/0030-managed-flash-leases.md).
+- [ ] End-to-end controller and node recovery with live workers, independently
+  fenced storage and broker-backed checkpoint handoff remain open.
+  Keep production serving disabled.
 
 ### Goal
 
@@ -4415,7 +4424,7 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 24. **PostgreSQL schema and repositories** — [tenant, transaction and migration tests](docs/architecture/control-plane.md).
 - [x] 25. **Transactional operation/outbox** — [process exit and replay tests](tests/chaos/control-restart/replay.rs).
 - [x] 26. **Single-region scheduler and reservations** — [capacity races](tests/integration/postgres/reservation.rs) and [lease expiry](tests/integration/postgres/placement.rs) in the PostgreSQL adapter.
-- [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation) with [crash recovery](tests/chaos/control-restart/restart.rs).
+- [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation), [signed stop](tests/chaos/control-restart/stop.rs) and [durable HTTP model](docs/adr/0031-postgres-development-http.md).
 - [ ] 28. **Regional edge and route tokens**.
 - [ ] 29. **Exec streaming and reconnect**.
 - [ ] 30. **Image/template manifest and builder seed**.
@@ -5027,7 +5036,8 @@ not mark a production gate as passed.
 - [x] Milestone 6 package 25. [Retry contracts](tests/contract/idempotency/postgres.rs) and [deduplicated local delivery](tests/integration/postgres/delivery.rs). Run `just test-postgres`.
 - [x] Milestone 6 package 26. [Placement decisions](crates/orion-placement/src) and [fenced ownership](crates/orion-store/src/leases.rs). Run `just test-postgres`.
 - [x] Milestone 6 package 27. [Registration](crates/orion-store/src/nodes.rs), [reconciliation](services/orion-control/src/wiring/reconcile.rs) and [node journal](services/orion-node/src/activation/journal.rs). Run `just test-postgres`.
-- [ ] Next, [finish the Milestone 6 exit checks](docs/development/implementation-status.md#milestone-6-handoff) before package 28. Qualify runner deadlines and broker proofs, remaining lifecycle operations and durable HTTP control.
+- [x] Milestone 6 follow-up. [Scoped PostgreSQL pages](tests/integration/postgres/pages.rs), [HTTP crash and outage recovery](tests/contract/postgres_http_test.py) and [signed withdrawal](tests/chaos/control-restart/stop.rs). Run `just dev-postgres` for the temporary model.
+- [ ] Next, [finish the Milestone 6 exit checks](docs/development/implementation-status.md#milestone-6-handoff) before package 28. Join the verified Linux and PostgreSQL paths and qualify live service recovery and fenced checkpoint handoff.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, persistent control metadata, portable recovery, production isolation and performance qualification.
 

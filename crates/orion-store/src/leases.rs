@@ -221,13 +221,20 @@ impl Repository<'_> {
             Sandbox {
                 lifecycle: life,
                 assigned_node,
+                assignment_generation,
                 ..
             },
             row,
         ) = self.lock_current(id)?;
         let op = models::operation(&row)?;
         let node = assigned_node.ok_or(Code::StaleFence)?;
-        if !Self::authorized(&life, &row, &op)? {
+        let generation = assignment_generation.ok_or(Code::StaleFence)?;
+        if life.desired_state == Desired::Stopped
+            && (op.kind != Kind::Create || op.state != State::Succeeded)
+        {
+            return Err(Code::StaleFence);
+        }
+        if !Self::authorized_generation(&life, &row, &op, generation)? {
             return Err(Code::StaleFence);
         }
         let grant = self
@@ -245,7 +252,7 @@ impl Repository<'_> {
             .ok_or(Code::StaleFence)?;
         let number = |field: &str| grant.try_get::<_, i64>(field).map_err(database);
         if grant.try_get::<_, Uuid>("node_id").map_err(database)? != uuid(node)?
-            || number("generation")? != counter(life.metadata.generation.get())?
+            || number("generation")? != counter(generation.get())?
             || number("fencing_token")? != counter(life.fence.get())?
             || !grant
                 .try_get::<_, bool>(if expired { "reclaimable" } else { "live" })
@@ -259,7 +266,7 @@ impl Repository<'_> {
             operation: id,
             sandbox: op.resource_id,
             node,
-            generation: life.metadata.generation,
+            generation,
             fence: life.fence,
             resources: Resources {
                 cpu_millis: qty("cpu_millis")?,
@@ -295,6 +302,9 @@ impl Repository<'_> {
     // A caller with the grant alone cannot bypass signed activation.
     fn manual(&mut self, lease: Lease) -> Result<Current> {
         let c = self.verify(lease)?;
+        if c.life.desired_state == Desired::Stopped {
+            return Err(Code::Forbidden);
+        }
         if self
             .tx
             .query_opt(
@@ -385,7 +395,9 @@ impl Repository<'_> {
 
     fn mark_failed(&mut self, c: &Current, error: Code, now: u64) -> Result<()> {
         if c.life.status.phase != Phase::Failed {
-            let failed = c.life.fail(c.lease.generation, c.lease.fence, error, now)?;
+            let failed = c
+                .life
+                .fail(c.life.metadata.generation, c.lease.fence, error, now)?;
             self.save(&c.life, &failed)?;
         }
         Ok(())

@@ -26,6 +26,18 @@ pub struct Spare {
     unit: &'static str,
 }
 impl Spare {
+    #[cfg(feature = "dev-reconcile")]
+    pub fn pin(self) -> io::Result<(UnixStream, Worker)> {
+        use rustix::process::{PidfdFlags, pidfd_open};
+        let peer = rustix::net::sockopt::socket_peercred(&self.stream)?;
+        require(peer.pid.as_raw_pid() as u32 == self.pid && peer.gid.as_raw() == NODE_UID)?;
+        let worker = Worker(pidfd_open(peer.pid, PidfdFlags::empty())?);
+        // Recheck admission after acquiring the process handle. This is the
+        // original authenticated stream from PID 1 in its private namespace.
+        self.verify()?;
+        require(idle(&self.stream) && !worker.exited(0)?)?;
+        Ok((self.stream, worker))
+    }
     pub fn verify(&self) -> io::Result<()> {
         let unit = self.unit;
         let pid = self.pid;
@@ -92,5 +104,29 @@ impl Spare {
         let hello: Hello = read_frame(&mut channel)?;
         require(hello == Hello::current())?;
         Ok(slot)
+    }
+}
+
+/// Never reopen this descriptor from a PID, journal entry or unit name.
+#[cfg(feature = "dev-reconcile")]
+pub struct Worker(std::os::fd::OwnedFd);
+
+#[cfg(feature = "dev-reconcile")]
+impl Worker {
+    pub fn exited(&self, wait_ms: u32) -> io::Result<bool> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let mut fd = [PollFd::new(&self.0, PollFlags::IN)];
+        let wait = Timespec {
+            tv_sec: i64::from(wait_ms / 1000),
+            tv_nsec: i64::from(wait_ms % 1000) * 1_000_000,
+        };
+        if poll(&mut fd, Some(&wait))? == 0 {
+            return Ok(false);
+        }
+        let flags = fd[0].revents();
+        require(
+            !flags.intersects(PollFlags::ERR | PollFlags::NVAL) && flags.contains(PollFlags::IN),
+        )?;
+        Ok(true)
     }
 }

@@ -187,25 +187,49 @@ passed authenticated recovery, four corruption cases, cleanup and all
   renewal being mistaken for a confirmed extension. The
   [migration tests](../../tests/integration/postgres/heartbeat.rs) keep
   populated version 4 reservations separate from enrolled nodes.
-- [ ] The [HTTP process](../../crates/orion-application/src/lib.rs) still
-  uses its in-memory writer. Reconciliation currently covers Flash creates
-  on operator-enrolled inventory. Registration and scans are caller-driven.
-  Fleet transport, live VM lease changes and production failover remain open.
+- [x] The follow-up to [PR 10](https://github.com/tanzil7890/orion/pull/10)
+  adds [versioned stop and ephemeral deletion](../../tests/chaos/control-restart/stop.rs).
+  An interrupted withdrawal cannot renew or release an uncertain writer.
+  [ADR 0030](../adr/0030-managed-flash-leases.md) records broker proof,
+  worker expiry and process identity requirements.
+- [x] [Migration 6](../../migrations/control/0006_sandbox_pages.sql),
+  [scoped cursors](../../tests/integration/postgres/pages.rs) and
+  [PostgreSQL HTTP mode](../adr/0031-postgres-development-http.md).
+  The [process tests](../../tests/contract/postgres_http_test.py) interrupt
+  the modeled create, hibernate, resume and delete transitions. They check
+  durable retry identity, optimistic concurrency, cursor continuity,
+  connection loss, recovery and deduplicated event delivery.
+- [x] On the M3, PostgreSQL 16.16 passed 18 portable checks, 75 live
+  store tests, 13 recovery tests and two HTTP integration tests including
+  seven loopback cases. The Mac suite passed 118 Rust tests, 35 Python
+  tests, the signed hardware VM exercise and five custom module cases
+  included in the Python total. All 52 snapshot checks passed.
+  `just dev-postgres` served readiness and an authenticated list and
+  shut down with its private cluster. See [local setup](local-development.md#postgresql-http-model).
+- [x] [8e4cea0](https://github.com/tanzil7890/orion/commit/8e4cea0f6c0303dbf2ad051d75ed5f21bf21125b)
+  passed [signed renewal, stop, expiry, fenced replacement, broker loss
+  and 21,000 KVM lifecycles](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576620).
+  The separate [runner isolation job](https://github.com/tanzil7890/orion/actions/runs/53046577172/job/164258576281)
+  verified recovery after node and runner loss. On the same revision the
+  [physical M3](../benchmarks/flash-apple.md#milestone-6-regression-on-the-m3)
+  passed 1,000 VM lifetimes and 100,000 warm Wasm calls without failures.
+- [ ] The model owns metadata only. Managed KVM is ephemeral. No shared
+  writer transfer, live database-backed checkpoint handoff, fleet failover
+  or production HTTP admission is qualified.
 
 ### Next work package
 
-**Finish Milestone 6 before package 28.** Start with the fixed expiry in
-[Linux Flash sessions](../../services/orion-node/src/flash/session.rs),
-[command checks](../../crates/orion-protocol/src/flash.rs) and the
-[runner watchdog](../../services/orion-runner/src/flash/worker.rs).
-Qualify local stop and renewal with signed broker proofs, loss of
-connectivity, stale callbacks and process replacement on KVM. Keep
-the database off the ready execution path. Do not extend only the
-database timestamp or admit storage without independent fencing.
+**Finish Milestone 6 before package 28.** Join the PostgreSQL
+[controller](../../services/orion-control/src/wiring/reconcile.rs) and
+[managed worker](../../services/orion-node/src/flash/live.rs) in one
+private qualification deployment. Exercise control and node service loss
+during a live assignment. Keep the node journal on persistent private
+storage and treat the loss of a process handle as uncertain. Verify
+independent storage fencing, broker commit evidence and one-use checkpoint
+eligibility before enabling managed hibernate, resume or storage deletion.
+Keep the database off the execution path and the public serving gate closed.
 
-Then qualify durable hibernate, resume, stop and delete, operation
-recovery at each stage, scoped HTTP persistence, optimistic concurrency
-and pagination. Preserve existing in-memory API behavior until cutover
-passes restart and outage tests. Run `just test-postgres`, `just test-mac`,
-`just test-snapshot`, security and release checks and both isolated Linux
-jobs. Package 28 introduces regional routing after these gates close.
+Follow [database recovery](../operations/database-failover.md). Run
+`just test-postgres`, `just test-mac`, `just test-snapshot`, `just security`,
+`just release-check` on a clean checkout and both isolated Linux jobs.
+Package 28 introduces regional routing after these gates close.

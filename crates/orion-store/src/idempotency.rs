@@ -26,6 +26,19 @@ impl Repository<'_> {
         template_digest: Option<[u8; 32]>,
         now: u64,
     ) -> Result<Operation> {
+        self.admit(principal, key, action, template_digest, now)
+            .map(|(op, _)| op)
+    }
+
+    /// Return whether this call admitted a new intent, for transactional quotas.
+    pub(crate) fn admit(
+        &mut self,
+        principal: Principal,
+        key: &str,
+        action: &Mutation,
+        template_digest: Option<[u8; 32]>,
+        now: u64,
+    ) -> Result<(Operation, bool)> {
         self.change(|repo| {
             if repo.tenant != uuid(principal.scope.org)?
                 || repo.project != uuid(principal.scope.project)?
@@ -98,7 +111,7 @@ impl Repository<'_> {
                     return Err(Code::Internal);
                 }
                 repo.record_replay(&op)?;
-                return Ok(op);
+                return Ok((op, false));
             }
             match (action, template_digest) {
                 (Mutation::Create(spec), Some(digest)) => repo.insert(id, spec, digest, now),
@@ -112,6 +125,7 @@ impl Repository<'_> {
                 ) => repo.request_with_id(id, *target, *kind, *version, now),
                 _ => Err(Code::InvalidArgument),
             }
+            .map(|op| (op, true))
         })
     }
 }

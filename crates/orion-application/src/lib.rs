@@ -11,9 +11,9 @@ use orion_state_machine::Lifecycle;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 
-const SANDBOX_LIMIT: usize = 1024;
-const OPERATION_LIMIT: usize = 4096;
-const QUEUE_LIMIT: usize = 128;
+pub const SANDBOX_LIMIT: usize = 1024;
+pub const OPERATION_LIMIT: usize = 4096;
+pub const QUEUE_LIMIT: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Principal {

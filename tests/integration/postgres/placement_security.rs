@@ -187,6 +187,7 @@ fn v3_upgrade_preserves_pending_work_and_does_not_infer_leases() -> Result<()> {
     assert_eq!(original.len(), 2);
     migrate(&mut owner, LATEST)?;
     db.grant_scheduler();
+    db.grant_pages();
     assert_eq!(pending(&mut owner), original);
     idempotency::counts(&db, 1, 1, 1, 2);
     let pool = db.pool(1);

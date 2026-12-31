@@ -17,8 +17,12 @@ impl Broker {
     pub fn authorize(&mut self, cmd: &Command) -> Result<Streams> {
         if cmd.proof.is_none() {
             if self.0.is_some()
+                || cmd.assignment.is_some()
                 || cmd.action.grant().is_some()
-                || matches!(cmd.action, Action::Discard | Action::CheckClone)
+                || matches!(
+                    cmd.action,
+                    Action::Discard | Action::CheckClone | Action::Inspect | Action::Renew { .. }
+                )
             {
                 return Err(Code::Forbidden);
             }

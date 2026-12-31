@@ -9,7 +9,7 @@ workspace = true
 
 [features]
 default = []
-dev-reconcile = ["dep:serde", "dep:orion-runtime-api", "dep:orion-domain", "dep:orion-errors",
+dev-reconcile = ["rustix/event", "dep:serde", "dep:orion-runtime-api", "dep:orion-domain", "dep:orion-errors",
                  "dep:orion-protocol", "orion-protocol/activation", "dep:orion-placement"]
 dev-flash = ["dev-fake","dep:orion-runtime-api","dep:orion-policy"]
 dev-fake = ["dep:serde", "dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
@@ -32,3 +32,8 @@ orion-policy = { workspace = true, optional = true }
 [dev-dependencies]
 tempfile.workspace = true
 uuid.workspace = true
+
+[[example]]
+name = "flash-lease"
+path = "../../tests/conformance/runtime/flash/lease.rs"
+required-features = ["dev-flash", "dev-reconcile"]

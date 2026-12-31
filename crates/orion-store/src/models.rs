@@ -197,8 +197,20 @@ pub(crate) fn sandbox(row: &Row) -> Result<Sandbox> {
         .map(|n| Generation::new(unsigned(n)?))
         .transpose()
         .map_err(|_| Code::Internal)?;
-    if assigned_node.is_some() && assignment_generation != Some(metadata.generation) {
-        return Err(Code::PreconditionFailed);
+    if assigned_node.is_some() {
+        let assigned = assignment_generation.ok_or(Code::PreconditionFailed)?;
+        // A stop withdraws exactly the preceding generation. Keep its
+        // original lease identity until the same writer has quiesced.
+        let valid = if desired_state == Desired::Stopped {
+            phase == Phase::Stopping
+                && status.observed_generation == Some(metadata.generation)
+                && assigned.next()? == metadata.generation
+        } else {
+            assigned == metadata.generation
+        };
+        if !valid {
+            return Err(Code::PreconditionFailed);
+        }
     }
     Ok(Sandbox {
         assigned_node,

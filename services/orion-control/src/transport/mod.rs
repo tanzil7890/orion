@@ -110,6 +110,13 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
     let (parts, body) = req.into_parts();
     let path = parts.uri.path();
     if parts.method == Method::GET && matches!(path, "/health/live" | "/health/ready") {
+        #[cfg(feature = "dev-postgres")]
+        if let Some(db) = &app.database {
+            if path == "/health/ready" {
+                db.call(app.config.principal.scope, |_| Ok(())).await?;
+            }
+            return Ok(Json(json!({"status":"ok","mode":"postgres-model"})).into_response());
+        }
         if path == "/health/ready" && app.store.is_poisoned() {
             return Err(Code::Unavailable);
         }
@@ -169,6 +176,20 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
             ["sandboxes"] => {
                 let Query(q) = Query::<ListParams>::try_from_uri(&parts.uri)
                     .map_err(|_| Code::InvalidArgument)?;
+                #[cfg(feature = "dev-postgres")]
+                if let Some(db) = &app.database {
+                    let page = db
+                        .call(scope, move |r| {
+                            r.list_model(
+                                principal,
+                                q.limit.unwrap_or(25),
+                                q.page_token.as_deref(),
+                                orion_store::model::digest(),
+                            )
+                        })
+                        .await?;
+                    return Ok(Json(page).into_response());
+                }
                 let page = store()?.list(
                     principal,
                     q.limit.unwrap_or(25),
@@ -178,12 +199,21 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
                 Ok(Json(page).into_response())
             }
             ["sandboxes", id] => {
-                let item = store()?.get(scope, id.parse()?)?.clone();
-                let etag = format!("\"{}\"", item.lifecycle.metadata.resource_version.get());
-                Ok(([(header::ETAG, etag)], Json(item)).into_response())
+                let id = id.parse()?;
+                #[cfg(feature = "dev-postgres")]
+                if let Some(db) = &app.database {
+                    return Ok(resource(db.call(scope, move |r| r.model_get(id)).await?));
+                }
+                Ok(resource(store()?.get(scope, id)?.clone()))
             }
             ["operations", id] => {
-                Ok(Json(store()?.operation(scope, id.parse()?)?.clone()).into_response())
+                let id = id.parse()?;
+                #[cfg(feature = "dev-postgres")]
+                if let Some(db) = &app.database {
+                    let op = db.call(scope, move |r| r.model_operation(id)).await?;
+                    return Ok(Json(op).into_response());
+                }
+                Ok(Json(store()?.operation(scope, id)?.clone()).into_response())
             }
             _ => Err(Code::NotFound),
         };
@@ -235,8 +265,27 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
         _ => return Err(Code::MethodNotAllowed),
     };
     let key = single(&parts.headers, "idempotency-key")?;
+    #[cfg(feature = "dev-postgres")]
+    if let Some(db) = &app.database {
+        let key = key.to_owned();
+        let op = db
+            .call(scope, move |r| {
+                r.submit_model(principal, &key, &action, now())
+            })
+            .await?;
+        return Ok(accepted(scope, op));
+    }
     let op = store()?.submit(principal, key, action, now())?;
     app.work.notify_one();
+    Ok(accepted(scope, op))
+}
+
+fn accepted(scope: Scope, op: Operation) -> Response {
     let url = format!("/v1/projects/{}/operations/{}", scope.project, op.id);
-    Ok((StatusCode::ACCEPTED, [(header::LOCATION, url)], Json(op)).into_response())
+    (StatusCode::ACCEPTED, [(header::LOCATION, url)], Json(op)).into_response()
+}
+
+fn resource(item: orion_application::Sandbox) -> Response {
+    let etag = format!("\"{}\"", item.lifecycle.metadata.resource_version.get());
+    ([(header::ETAG, etag)], Json(item)).into_response()
 }

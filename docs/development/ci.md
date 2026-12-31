@@ -37,7 +37,21 @@ The same private cluster runs the signed
 They check a populated version 4 upgrade, scoped recovery scans, private
 socket framing, partitions, renewal loss and a process exit before the
 receipt commits. The child slot expires without a controller.
-The release exclusion checks cover both dev-reconcile libraries.
+[Migration 6 and cursor tests](../../tests/integration/postgres/pages.rs)
+cover concurrent insertion, expiration, reuse and tenant isolation. The
+[HTTP suite](../../tests/contract/postgres_http_test.py) repeats the
+loopback contract through a peer-authenticated login, interrupts the
+binary before each modeled transition and denies the login during an
+outage. The signed stop suite checks withdrawal, late receipts and
+ephemeral deletion. Release checks exclude both dev-reconcile libraries
+and the PostgreSQL HTTP model.
+
+The isolated Linux job builds the [managed lease exercise](../../tests/conformance/runtime/flash/lease.rs)
+and runs it inside the existing hardened service. It must preserve live
+state across renewal, stop the original worker, demonstrate independent
+expiry while the agent is paused, reject stale access to the replacement,
+and fail closed after broker loss. Keep the authenticated HTTP checkpoint
+suite and the separate 21,000-cycle regression run.
 The suite deliberately disconnects one client. A termination log in that test
 is expected. A failed test, unsupported toolchain or missing server fails CI.
 

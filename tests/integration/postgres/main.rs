@@ -5,6 +5,9 @@ mod heartbeat;
 #[path = "../../contract/idempotency/postgres.rs"]
 mod idempotency;
 mod lifecycle;
+#[cfg(feature = "dev-model")]
+mod model;
+mod pages;
 mod placement;
 mod placement_security;
 #[path = "../../chaos/control-restart/replay.rs"]
@@ -60,6 +63,7 @@ fn upgrade_preserves_prior_rows_and_prior_queries() {
     migrate(&mut owner, LATEST).unwrap();
     migrate(&mut owner, LATEST).unwrap();
     db.grant_events();
+    db.grant_pages();
     let second = seed(&mut owner);
     let pool = db.pool(1);
     for key in [id, second] {

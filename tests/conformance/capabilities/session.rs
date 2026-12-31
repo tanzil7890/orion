@@ -17,8 +17,9 @@ fn setup(path: &Path) -> (Issuer, Broker, Command) {
         vault: Vault::new(&[12; 32]).unwrap(),
         policy: Verified::load(&issuer.bundle().unwrap(), issuer.public(), 1).unwrap(),
     };
-    let now = monotonic_ms();
+    let now = boot_ms();
     let cmd = Command {
+        assignment: None,
         lease: Lease {
             scope,
             sandbox: SandboxId::generate(),
@@ -53,7 +54,7 @@ fn enforce_taint_before_copy_even_on_reopen() {
         Action::Rewind,
     ] {
         cmd.action = action;
-        issuer.bind(&mut cmd, monotonic_ms()).unwrap();
+        issuer.bind(&mut cmd, boot_ms()).unwrap();
         assert!(matches!(
             b.handle(&mut s, &cmd, &mut channel),
             Err(Code::Forbidden)
@@ -89,7 +90,7 @@ fn verify_every_frame_and_retire_replayed_session() {
         cmd.sequence = i as u64;
         cmd.action = action;
         cmd.id = RequestId::generate();
-        issuer.bind(&mut cmd, monotonic_ms()).unwrap();
+        issuer.bind(&mut cmd, boot_ms()).unwrap();
         write_frame(&mut channel, &cmd).unwrap();
         let response = read_frame::<Reply>(&mut channel)
             .unwrap()
@@ -111,7 +112,7 @@ fn exposure_after_initial_barrier_prevents_publication() {
     let mut session = broker.open(&cmd).unwrap();
     let path = session.dir.clone();
     cmd.action = Action::Hibernate;
-    issuer.bind(&mut cmd, monotonic_ms()).unwrap();
+    issuer.bind(&mut cmd, boot_ms()).unwrap();
     let (server, client) = UnixStream::pair().unwrap();
     let end = until(cmd.deadline);
     let mut receiver = Channel::new(server, end);
@@ -130,5 +131,69 @@ fn exposure_after_initial_barrier_prevents_publication() {
     assert!(path.join("taint").exists());
     for name in ["state", "checkpoint", "checkpoint.pending"] {
         assert!(!path.join(name).exists());
+    }
+}
+
+#[test]
+fn managed_stream_authenticates_each_extension_and_rejects_owner_changes() {
+    for tamper in ["proof", "grant", "old", "new", "storage", "replay", "stop"] {
+        let d = tempfile::tempdir().unwrap();
+        let (issuer, b, mut cmd) = setup(d.path());
+        cmd.assignment = Some([7; 32]);
+        let (socket, peer) = UnixStream::pair().unwrap();
+        let mut channel = Channel::new(peer, until(cmd.deadline));
+        let task = std::thread::spawn(move || b.serve(socket));
+        let expiry = cmd.expires + 2000;
+        for action in [
+            Action::Create,
+            Action::Renew { until: expiry },
+            Action::Inspect,
+        ] {
+            cmd.id = RequestId::generate();
+            cmd.action = action;
+            issuer.bind(&mut cmd, boot_ms()).unwrap();
+            write_frame(&mut channel, &cmd).unwrap();
+            read_frame::<Reply>(&mut channel)
+                .unwrap()
+                .verify(&cmd)
+                .unwrap();
+            cmd.sequence += 1;
+            cmd.expires = cmd.accepted_expiry();
+        }
+        cmd.id = RequestId::generate();
+        cmd.action = Action::Renew {
+            until: expiry + 1000,
+        };
+        issuer.bind(&mut cmd, boot_ms()).unwrap();
+        match tamper {
+            "proof" => cmd.proof = None,
+            "grant" => {
+                cmd.assignment = Some([8; 32]);
+                issuer.bind(&mut cmd, boot_ms()).unwrap();
+            }
+            "old" => {
+                cmd.expires -= 1;
+                issuer.bind(&mut cmd, boot_ms()).unwrap();
+            }
+            "new" => {
+                cmd.action = Action::Renew {
+                    until: expiry + 1001,
+                }
+            }
+            "storage" => {
+                cmd.action = Action::Hibernate;
+                assert_eq!(issuer.bind(&mut cmd, boot_ms()), Err(Code::Forbidden));
+            }
+            "replay" => {
+                cmd.sequence -= 1;
+                issuer.bind(&mut cmd, boot_ms()).unwrap();
+            }
+            "stop" => cmd.action = Action::Terminate,
+            _ => unreachable!(),
+        }
+        write_frame(&mut channel, &cmd).unwrap();
+        assert!(read_frame::<Reply>(&mut channel).is_err(), "{tamper}");
+        assert!(task.join().unwrap().is_err(), "{tamper}");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
     }
 }

@@ -9,12 +9,15 @@ workspace = true
 
 [features]
 default = []
+dev-postgres = ["dev-fake", "dep:orion-store", "orion-store/dev-model", "dep:postgres", "dep:orion-eventing"]
 dev-flash = ["dev-fake","dep:orion-node","orion-node/dev-flash"]
 dev-reconcile = ["dep:orion-domain", "dep:orion-errors", "dep:orion-store",
                  "dep:orion-protocol", "orion-protocol/activation", "dep:orion-placement"]
 dev-fake = ["dep:orion-runtime-api","dep:hyper","dep:hyper-util","dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+postgres = { workspace = true, optional = true }
+orion-eventing = { workspace = true, optional = true }
 orion-store = { path = "../../crates/orion-store", version = "=0.1.0-dev", optional = true }
 orion-protocol = { workspace = true, optional = true }
 orion-placement = { workspace = true, optional = true }
@@ -34,6 +37,11 @@ hyper = { workspace = true, optional = true }
 hyper-util = { workspace = true, optional = true }
 
 [[test]]
+name = "postgres_http"
+path = "../../tests/chaos/control-restart/http.rs"
+required-features = ["dev-postgres"]
+
+[[test]]
 name = "reconcile"
 path = "../../tests/chaos/control-restart/reconcile.rs"
 required-features = ["dev-reconcile"]
@@ -46,3 +54,8 @@ orion-runtime-api.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
+
+[[example]]
+name = "postgres-demo"
+path = "../../tools/postgres-demo.rs"
+required-features = ["dev-postgres"]

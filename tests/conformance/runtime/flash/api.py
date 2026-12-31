@@ -443,11 +443,63 @@ def brokered():
     print("PASS sleeping deletion, journal redaction and disabled core dumps")
 
 
+def signed_leases():
+    """Use the same hardened units without admitting a new HTTP endpoint."""
+    ctl("stop", A, B, API)
+    run("install", "-m", "0555", "target/debug/examples/flash-lease", CONFIG / "flash-lease")
+    drop = SYSTEM / (API + ".d")
+    drop.mkdir()
+    (drop / "lease.conf").write_text(
+        "[Service]\nEnvironmentFile=\nExecStart=\n"
+        f"ExecStart={CONFIG}/flash-lease {PROJECT}\n")
+    ctl("daemon-reload")
+    ctl("start", API)
+    wait(lambda: Path("/run/orion-flash/control.sock").is_socket())
+    ctl("start", A)
+
+    def pid(unit):
+        return int(ctl("show", unit, "-p", "MainPID", "--value"))
+
+    def stopped(process):
+        return any(line.startswith("State:") and line.split()[1] == "T"
+                   for line in Path(f"/proc/{process}/status").read_text().splitlines())
+
+    agent, first = pid(API), pid(A)
+    assert agent > 1 and first > 1
+    wait(lambda: stopped(agent), timeout=22)
+    current = pid(A)
+    assert current > 1 and current != first
+    # No supervisor or controller can send a command or close a connection.
+    # The isolated worker must expire on its own before we resume the agent.
+    start = time.monotonic()
+    wait(lambda: pid(A) not in (0, current), timeout=10)
+    elapsed = time.monotonic() - start
+    assert 3 < elapsed < 10 and stopped(agent) and pid(API) == agent
+    ctl("kill", "--signal=SIGCONT", API)
+    wait(lambda: stopped(agent) and "ORION_BROKER_PAUSE" in
+         run("journalctl", "-u", API, "-o", "cat", "-n", "10", "--no-pager"))
+    ctl("restart", BROKER)
+    wait(lambda: Path("/run/orion-broker/broker.sock").is_socket())
+    ctl("kill", "--signal=SIGCONT", API)
+    wait(lambda: ctl("show", API, "-p", "ActiveState", "--value") == "inactive")
+    assert ctl("show", API, "-p", "Result", "--value") == "success"
+    log = run("journalctl", "-u", API, "-o", "cat", "--no-pager")
+    assert TOKEN not in log and "ORION_LEASE_PAUSE" in log
+    for evidence in ("PASS KVM signed renewal, retained guest, stale fences and signed stop",
+                     "PASS KVM independent expiry, pidfd exit proof and fenced replacement",
+                     "PASS KVM broker loss refused renewal and retired the exact worker"):
+        assert evidence in log.splitlines()
+        print(evidence)
+    assert not list(STATE.iterdir())
+    print("PASS managed sessions opened no broker workspaces")
+
+
 if __name__ == "__main__":
     install()
     try:
         tests()
         brokered()
+        signed_leases()
     except Exception:
         journal = run("journalctl", "-u", API, "-o", "cat", "--no-pager", check=False)
         print([v for v in journal.splitlines() if v.startswith("Flash rejected")][-3:])

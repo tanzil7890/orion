@@ -17,7 +17,7 @@ process tests use nonprivileged development hosts.
 
 ## PostgreSQL 16
 
-Only `just test-postgres` needs PostgreSQL server tools. On Apple Silicon
+`just test-postgres` and `just dev-postgres` need PostgreSQL server tools. On Apple Silicon
 install them if missing with `/opt/homebrew/bin/brew install postgresql@16`.
 On Ubuntu 24.04 the package is `postgresql-16`. Run the suite as an
 unprivileged user. No system service or existing database is required.
@@ -30,7 +30,7 @@ just test-postgres
 The launcher selects `/opt/homebrew/opt/postgresql@16/bin` on the Mac and
 `/usr/lib/postgresql/16/bin` on Linux. If your tools are elsewhere, set
 `ORION_PG_BINDIR` to the absolute directory containing matching `initdb`,
-`postgres` and `pg_isready` binaries. A client-only installation lacks
+`postgres`, `psql` and `pg_isready` binaries. A client-only installation lacks
 the server. The cluster uses a private temporary Unix socket and peer
 authentication. Avoid running it under sudo. See the
 [store contract and failure cases](../architecture/control-plane.md).
@@ -44,6 +44,49 @@ in the same private cluster. Allow at least 20 seconds for real expiry
 and safe reclamation. The tests deliberately interrupt processes. They
 use temporary keys, protected socket pairs and an independently expiring
 child process. No guest code runs in that process.
+
+### PostgreSQL HTTP model
+
+To start a private demo, run these commands from the checkout.
+
+```bash
+export PATH="$PWD/.orion/bin:$PATH"
+export ORION__CONTROL__TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+just dev-postgres
+```
+
+The launcher prints the disposable project ID and binds to loopback.
+Use `GET /health/ready` to check for `postgres-model`. Use the same bearer
+token for the v1 API. Replace the project ID in the existing HTTP examples
+with the printed ID. The `dev.v1` template models lifecycle metadata only.
+Ctrl+C stops the service and deletes this temporary database. Use
+`just test-postgres` to verify recovery across real service restarts.
+
+For a retained development database, first provision a dedicated project,
+the [reviewed schema and limited service grants](../architecture/control-plane.md#repository-contract).
+Use PostgreSQL 16 on a private mode-0700 Unix socket directory with peer
+authentication. The owner must apply migration 6 and grant the cursor
+columns listed in [the fixture](../../tests/integration/postgres/fixture.rs).
+Do not run the HTTP binary as the database owner. Set the token as above
+and export the following variables using the provisioned values.
+
+```bash
+export ORION__ENVIRONMENT=development ORION__CONTROL__RUNTIME=postgres-model
+export ORION__CONTROL__ORG_ID="${ORG_ID:?set the stable org ID}"
+export ORION__CONTROL__PROJECT_ID="${PROJECT_ID:?set the stable project ID}"
+export ORION__CONTROL__DB_SOCKET="${PG_SOCKET_DIR:?set the private socket directory}"
+export ORION__CONTROL__DB_NAME="${PG_DATABASE:?set the database name}"
+export ORION__CONTROL__DB_USER="${PG_SERVICE_ROLE:?set the restricted role}"
+cargo run --locked -p orion-control --features dev-postgres -- serve
+```
+
+The default port is 8080. Set `ORION__CONTROL__LISTEN_ADDR=127.0.0.1:0`
+for a free port. Restart with the same database and scope. Preserve
+idempotency keys and If-Match across retries. Each continuation is bound
+to the caller and page size for five minutes. On a 503 check readiness,
+socket ownership and login rights. Follow [the outage procedure](../operations/database-failover.md).
+Use a fresh shell for other modes so stale database settings cannot
+select a different authority.
 
 For a quick node check without a database run
 `cargo test --locked -p orion-node --lib --features dev-reconcile`.

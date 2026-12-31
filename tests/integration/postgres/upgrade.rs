@@ -103,6 +103,7 @@ fn v2_upgrade_preserves_operations_without_replaying_them() {
     );
     migrate(&mut owner, LATEST).unwrap();
     db.grant_events();
+    db.grant_pages();
     assert_eq!(read_v2(&mut owner), before);
     let pool = db.pool(1);
     for op in [&pending, &completed] {

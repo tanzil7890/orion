@@ -54,6 +54,11 @@ test-snapshot:
     cargo test --locked -p orion-artifacts -p orion-cas -p orion-crypto -p orion-snapshot -p snapshot-inspector
 
 # Disposable PostgreSQL 16 cluster. No network or system database.
+# Private, temporary lifecycle model. Stop the API and cluster with Ctrl+C.
+dev-postgres:
+    cargo build --locked -p orion-control --features dev-postgres --bin orion-control --example postgres-demo
+    python3 tools/postgres.py serve
+
 test-postgres:
     cargo test --locked -p orion-store -p orion-eventing -p orion-placement --lib --tests
     python3 tools/postgres.py

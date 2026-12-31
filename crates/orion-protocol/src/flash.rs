@@ -9,6 +9,26 @@ use std::os::unix::net::UnixStream;
 pub const NODE_UID: u32 = 60970;
 pub const LEASE_MS: u64 = 30_000;
 pub const MAX_CALLS: u64 = 4096;
+
+/// Shared with the activation agent. Include suspend in all lease budgets.
+#[cfg(target_os = "linux")]
+pub fn boot_ms() -> u64 {
+    let t = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    t.tv_sec as u64 * 1000 + t.tv_nsec as u64 / 1_000_000
+}
+
+/// Fixed encoding of the entire regional grant, including resource charges,
+/// operation, UUID and node. The pinned worker needs only the opaque digest.
+#[cfg(feature = "activation")]
+pub fn assignment_digest(
+    scope: orion_domain::Scope,
+    lease: orion_placement::Lease,
+    digest: [u8; 32],
+) -> Result<[u8; 32]> {
+    let bytes = serde_json::to_vec(&("orion.flash.assignment.v1", scope, lease, digest))
+        .map_err(|_| Code::InvalidArgument)?;
+    Ok(Sha256::digest(bytes).into())
+}
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Hello {
@@ -18,12 +38,15 @@ pub struct Hello {
 impl Hello {
     pub fn current() -> Self {
         Self {
-            version: 1,
+            version: 2,
             image_and_locks: Sha256::digest(include_bytes!(
                 "../../../third_party/checksums/flash.sha256"
             ))
             .into(),
         }
+    }
+    pub fn template_digest(&self) -> [u8; 32] {
+        self.image_and_locks
     }
 }
 
@@ -49,6 +72,10 @@ pub struct Proof {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Create,
+    Inspect,
+    Renew {
+        until: u64,
+    },
     Hibernate,
     Discard,
     CheckClone,
@@ -131,6 +158,8 @@ impl Action {
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub lease: Lease,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignment: Option<[u8; 32]>,
     pub expires: u64,
     pub deadline: u64,
     pub sequence: u64,
@@ -139,7 +168,33 @@ pub struct Command {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<Proof>,
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct Owner {
+    lease: Lease,
+    expires: u64,
+    assignment: Option<[u8; 32]>,
+}
 impl Command {
+    pub fn owner(&self) -> Owner {
+        Owner {
+            lease: self.lease,
+            expires: self.expires,
+            assignment: self.assignment,
+        }
+    }
+    /// Only a successful, authenticated renewal may install the new deadline.
+    pub fn accepted_expiry(&self) -> u64 {
+        match self.action {
+            Action::Renew { until } => until,
+            _ => self.expires,
+        }
+    }
+    pub fn accepted_owner(&self) -> Owner {
+        Owner {
+            expires: self.accepted_expiry(),
+            ..self.owner()
+        }
+    }
     pub fn reusable(&self, result: &Result<Streams>) -> bool {
         matches!(result, Ok(_) | Err(Code::ResourceExhausted))
             || (matches!(self.action, Action::Capability { .. })
@@ -152,26 +207,54 @@ impl Command {
                 ))
     }
 
-    pub fn check(&self, owner: Option<(Lease, u64)>, sequence: u64, now: u64) -> Result<()> {
+    pub fn check(&self, owner: Option<Owner>, sequence: u64, now: u64) -> Result<()> {
         if self.sequence != sequence
             || (owner.is_none()
                 != matches!(
                     self.action,
                     Action::Create | Action::Resume | Action::Discard
                 ))
-            || owner.is_some_and(|prev| prev != (self.lease, self.expires))
+            || owner.is_some_and(|prev| prev != self.owner())
         {
             return Err(Code::StaleFence);
         }
-        if self.expires > now.saturating_add(LEASE_MS)
+        if (self.assignment.is_some() || self.action.grant().is_some()) && self.proof.is_none() {
+            return Err(Code::Forbidden);
+        }
+        self.check_limits(now)
+    }
+    pub fn check_limits(&self, now: u64) -> Result<()> {
+        // An enrolled worker has no authority to access a workspace,
+        // credentials, snapshots, or network, even with a broader policy.
+        if let Some(digest) = self.assignment {
+            if digest == [0; 32]
+                || !matches!(
+                    self.action,
+                    Action::Create
+                        | Action::Inspect
+                        | Action::Renew { .. }
+                        | Action::Terminate
+                        | Action::Exec { .. }
+                        | Action::Rewind
+                )
+            {
+                return Err(Code::Forbidden);
+            }
+        } else if matches!(self.action, Action::Inspect | Action::Renew { .. }) {
+            return Err(Code::Forbidden);
+        }
+        let horizon = now.saturating_add(if self.assignment.is_some() {
+            14_000
+        } else {
+            LEASE_MS
+        });
+        if self.expires > horizon
             || self.deadline > self.expires
             || self.deadline <= now
             || self.deadline > now.saturating_add(3000)
+            || matches!(self.action, Action::Renew{until} if until <= self.expires || until > horizon)
         {
             return Err(Code::DeadlineExceeded);
-        }
-        if self.action.grant().is_some() && self.proof.is_none() {
-            return Err(Code::Forbidden);
         }
         self.action.validate()
     }
@@ -224,6 +307,57 @@ mod tests {
     use super::*;
     use orion_domain::*;
     #[test]
+    fn managed_renewal_requires_live_authority_and_is_single_use() {
+        let lease = Lease {
+            scope: Scope {
+                org: OrganizationId::generate(),
+                project: ProjectId::generate(),
+            },
+            sandbox: SandboxId::generate(),
+            generation: Generation::FIRST,
+            fence: Fence::FIRST,
+        };
+        let mut cmd = Command {
+            lease,
+            assignment: Some([1; 32]),
+            expires: 2000,
+            deadline: 1200,
+            sequence: 1,
+            id: RequestId::generate(),
+            proof: None,
+            action: Action::Renew { until: 13000 },
+        };
+        let old = Some(cmd.owner());
+        assert_eq!(cmd.check(old, 1, 100), Err(Code::Forbidden));
+        cmd.proof = Some(Proof {
+            policy_digest: String::new(),
+            signature: String::new(),
+        });
+        assert_eq!(cmd.check(None, 1, 100), Err(Code::StaleFence));
+        assert_eq!(cmd.check(old, 1, 100), Ok(()));
+        let next = Some(cmd.accepted_owner());
+        assert_eq!(cmd.check(old, 1, 1200), Err(Code::DeadlineExceeded));
+        assert_eq!(cmd.check(old, 1, 2000), Err(Code::DeadlineExceeded));
+        assert_eq!(cmd.check(next, 1, 100), Err(Code::StaleFence));
+        cmd.assignment = Some([2; 32]);
+        assert_eq!(cmd.check(old, 1, 100), Err(Code::StaleFence));
+        cmd.assignment = None;
+        assert_eq!(cmd.check(Some(cmd.owner()), 1, 100), Err(Code::Forbidden));
+        cmd.assignment = Some([1; 32]);
+        for until in [1999, 2000, 14101, u64::MAX] {
+            cmd.action = Action::Renew { until };
+            assert_eq!(cmd.check(old, 1, 100), Err(Code::DeadlineExceeded));
+        }
+        cmd.expires = 13000;
+        cmd.action = Action::Inspect;
+        assert_eq!(cmd.check(next, 1, 100), Ok(()));
+        cmd.action = Action::Hibernate;
+        assert_eq!(cmd.check(next, 1, 100), Err(Code::Forbidden));
+        cmd.action = Action::Terminate;
+        cmd.proof = None;
+        assert_eq!(cmd.check(next, 1, 100), Err(Code::Forbidden));
+    }
+    #[test]
     fn reject_stale_authority_and_untrusted_outputs() {
         let lease = Lease {
             scope: Scope {
@@ -236,6 +370,7 @@ mod tests {
         };
         let cmd = Command {
             proof: None,
+            assignment: None,
             lease,
             expires: 1020,
             deadline: 120,
@@ -246,18 +381,21 @@ mod tests {
                 limit: 1,
             },
         };
-        let owner = Some((lease, 1020));
+        let owner = Some(cmd.owner());
         assert!(cmd.check(owner, 1, 100).is_ok());
         for bad in [
             None,
-            Some((lease, 1021)),
-            Some((
-                Lease {
+            Some(Owner {
+                expires: 1021,
+                ..cmd.owner()
+            }),
+            Some(Owner {
+                lease: Lease {
                     fence: Fence::new(2).unwrap(),
                     ..lease
                 },
-                1020,
-            )),
+                ..cmd.owner()
+            }),
         ] {
             assert_eq!(cmd.check(bad, 1, 100), Err(Code::StaleFence));
         }

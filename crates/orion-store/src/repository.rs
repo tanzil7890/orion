@@ -8,12 +8,12 @@ use orion_state_machine::{Event, Lifecycle, advance};
 use postgres::{Row, Transaction};
 use uuid::Uuid;
 
-const SANDBOX: &str = "SELECT id,spec,status,desired_state,phase,generation,observed_generation,
+pub(crate) const SANDBOX: &str = "SELECT list_position,id,spec,status,desired_state,phase,generation,observed_generation,
     resource_version,fencing_token,runtime_profile,template_digest,assigned_node_id,assignment_generation,
     (extract(epoch FROM created_at)*1000)::bigint AS created_ms,
     (extract(epoch FROM updated_at)*1000)::bigint AS updated_ms,
     (extract(epoch FROM deleted_at)*1000)::bigint AS deleted_ms
-    FROM orion.sandboxes WHERE tenant_id=$1 AND project_id=$2 AND id=$3";
+    FROM orion.sandboxes WHERE tenant_id=$1 AND project_id=$2";
 const OPERATION_COLUMNS: &str =
     "SELECT id,sandbox_id,kind,state,error_code,generation,fencing_token,
     (extract(epoch FROM created_at)*1000)::bigint AS created_ms,
@@ -87,15 +87,10 @@ impl<'a> Repository<'a> {
     }
 
     fn row(&mut self, query: &str, id: Uuid, lock: bool) -> Result<Row> {
-        let locked;
-        let sql = if lock {
-            locked = format!("{query} FOR UPDATE");
-            &locked
-        } else {
-            query
-        };
+        let suffix = if lock { " FOR UPDATE" } else { "" };
+        let sql = format!("{query} AND id=$3{suffix}");
         self.tx
-            .query_opt(sql, &[&self.tenant, &self.project, &id])
+            .query_opt(&sql, &[&self.tenant, &self.project, &id])
             .map_err(database)?
             .ok_or(Code::NotFound)
     }
@@ -103,11 +98,11 @@ impl<'a> Repository<'a> {
         models::sandbox(&self.row(SANDBOX, uuid(id)?, false)?)
     }
     pub fn operation(&mut self, id: OperationId) -> Result<Operation> {
-        models::operation(&self.row(&format!("{OPERATION_COLUMNS} AND id=$3"), uuid(id)?, false)?)
+        models::operation(&self.row(OPERATION_COLUMNS, uuid(id)?, false)?)
     }
 
     fn lock_operation(&mut self, id: OperationId) -> Result<Row> {
-        self.row(&format!("{OPERATION_COLUMNS} AND id=$3"), uuid(id)?, true)
+        self.row(OPERATION_COLUMNS, uuid(id)?, true)
     }
 
     /// Persist an already admitted template and return the pollable operation.
@@ -245,7 +240,9 @@ impl<'a> Repository<'a> {
         now: u64,
     ) -> Result<Lifecycle> {
         let sandbox = models::sandbox(&self.row(SANDBOX, uuid(id)?, true)?)?;
-        if sandbox.assignment_generation == Some(sandbox.lifecycle.metadata.generation) {
+        if sandbox.assigned_node.is_some()
+            || sandbox.assignment_generation == Some(sandbox.lifecycle.metadata.generation)
+        {
             return Err(Code::StaleFence);
         }
         let current = sandbox.lifecycle;
@@ -296,16 +293,26 @@ impl<'a> Repository<'a> {
 
     pub fn advance(&mut self, id: OperationId, event: Event, now: u64) -> Result<Operation> {
         let (current, row) = self.lock_current(id)?;
-        if current.assignment_generation == Some(current.lifecycle.metadata.generation) {
+        if current.assigned_node.is_some()
+            || current.assignment_generation == Some(current.lifecycle.metadata.generation)
+        {
             return Err(Code::StaleFence);
         }
         self.change(|repo| repo.apply(&current.lifecycle, &row, event, now))
     }
 
     pub(crate) fn authorized(current: &Lifecycle, row: &Row, op: &Operation) -> Result<bool> {
+        Self::authorized_generation(current, row, op, current.metadata.generation)
+    }
+
+    pub(crate) fn authorized_generation(
+        current: &Lifecycle,
+        row: &Row,
+        op: &Operation,
+        generation: Generation,
+    ) -> Result<bool> {
         Ok(op.resource_id == current.metadata.id
-            && row.try_get::<_, i64>("generation").map_err(database)?
-                == counter(current.metadata.generation.get())?
+            && row.try_get::<_, i64>("generation").map_err(database)? == counter(generation.get())?
             && row.try_get::<_, i64>("fencing_token").map_err(database)?
                 == counter(current.fence.get())?)
     }

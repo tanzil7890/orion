@@ -38,6 +38,8 @@ class Launcher(unittest.TestCase):
                     socket = Path(env["ORION_TEST_PG_SOCKET"])
                     self.assertEqual(socket.stat().st_mode & 0o777, 0o700)
                     self.assertFalse({"PGHOST", "PGDATA", "DATABASE_URL"}.intersection(env))
+                    self.assertIn("peer map=orion_test", (socket / "hba.conf").read_text())
+                    self.assertEqual((socket / "ident.conf").read_text(), 'orion_test "tester" orion_http\n')
                     postgres.terminate(signal.SIGTERM, None)
         init = run.call_args_list[0].args[0]
         self.assertIn("--auth-local=peer", init)
@@ -66,6 +68,16 @@ class Launcher(unittest.TestCase):
         run.side_effect = [subprocess.CompletedProcess([], status) for status in (0, 101)]
         self.assertEqual(postgres.main(), 101)
         run.assert_called_with(postgres.RECONCILE, cwd=postgres.ROOT,
+                               env=cluster.return_value.__enter__.return_value)
+
+
+    @patch.object(postgres.signal, "signal")
+    @patch.object(postgres, "cluster")
+    @patch.object(postgres.sp, "run")
+    def test_http_suite_failure_is_reported(self, run, cluster, _signal):
+        run.side_effect = [subprocess.CompletedProcess([], status) for status in (0, 0, 101)]
+        self.assertEqual(postgres.main(), 101)
+        run.assert_called_with(postgres.HTTP, cwd=postgres.ROOT,
                                env=cluster.return_value.__enter__.return_value)
 
 

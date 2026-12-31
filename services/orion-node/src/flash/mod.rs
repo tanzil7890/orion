@@ -1,11 +1,15 @@
 //! The same process owns the local lifecycle model and these two single-use slots.
 //! Exec uses the lease directory directly. No lifecycle lock is needed for it.
+#[cfg(feature = "dev-reconcile")]
+mod live;
 mod session;
 mod slot;
+#[cfg(feature = "dev-reconcile")]
+pub use live::{LiveRunner, LiveSessions};
 use orion_domain::{Phase, RequestId, SandboxId, Scope};
 use orion_errors::{Code, Result};
 pub use orion_protocol::flash::{Action, Grant, Streams};
-use orion_protocol::{Lease, flash::*, monotonic_ms};
+use orion_protocol::{Lease, flash::*};
 use orion_runtime_api::*;
 use session::Session;
 use slot::Spare;

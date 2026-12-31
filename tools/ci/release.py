@@ -38,3 +38,9 @@ for package in ("orion-control", "orion-node"):
     if (reconcile.returncode == 0 or
             "Activation qualification is unavailable in production builds" not in reconcile.stderr):
         raise SystemExit(f"Missing or inconclusive activation exclusion in {package}")
+
+model = subprocess.run(
+    ["cargo", "check", "--locked", "--release", "-p", "orion-control",
+     "--features", "dev-postgres"], text=True, capture_output=True)
+if model.returncode == 0 or "Model runtime is unavailable in production builds" not in model.stderr:
+    raise SystemExit("Missing or inconclusive PostgreSQL model exclusion check")
