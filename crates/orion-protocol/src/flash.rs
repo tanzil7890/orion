@@ -72,14 +72,19 @@ pub struct Proof {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Create,
+    CreateStored,
     Inspect,
     Renew {
         until: u64,
     },
     Hibernate,
+    HibernateStored,
     Discard,
     CheckClone,
     Resume,
+    ResumeStored {
+        checkpoint: [u8; 32],
+    },
     Capability {
         grant: Grant,
         input: String,
@@ -98,9 +103,21 @@ pub enum Action {
     Terminate,
 }
 impl Action {
+    /// Sequence zero opens the worker. The one slot after MAX_CALLS is
+    /// reserved for a terminal command that cannot leave the session open.
+    pub fn permits_sequence(&self, sequence: u64) -> bool {
+        sequence <= MAX_CALLS
+            || (sequence == MAX_CALLS + 1
+                && matches!(self, Self::Terminate | Self::HibernateStored))
+    }
+
     pub fn grant(&self) -> Option<Grant> {
         match self {
-            Self::Hibernate | Self::Resume => Some(Grant::Checkpoint),
+            Self::Hibernate
+            | Self::Resume
+            | Self::CreateStored
+            | Self::HibernateStored
+            | Self::ResumeStored { .. } => Some(Grant::Checkpoint),
             Self::Capability { grant, .. } => Some(*grant),
             Self::Module { .. } => Some(Grant::Module),
             _ => None,
@@ -108,6 +125,9 @@ impl Action {
     }
     pub fn validate(&self) -> Result<()> {
         match self {
+            Self::ResumeStored { checkpoint } if *checkpoint == [0; 32] => {
+                return Err(Code::InvalidArgument);
+            }
             Self::Module { wasm, limit, .. }
                 if !(16..=4096).contains(&wasm.len())
                     || !wasm.len().is_multiple_of(2)
@@ -144,13 +164,12 @@ impl Action {
         Ok(())
     }
     pub fn limit(&self) -> usize {
-        if let Self::Exec { limit, .. }
-        | Self::Capability { limit, .. }
-        | Self::Module { limit, .. } = self
-        {
-            *limit
-        } else {
-            0
+        match self {
+            Self::Exec { limit, .. }
+            | Self::Capability { limit, .. }
+            | Self::Module { limit, .. } => *limit,
+            Self::HibernateStored => 64,
+            _ => 0,
         }
     }
 }
@@ -173,6 +192,7 @@ pub struct Owner {
     lease: Lease,
     expires: u64,
     assignment: Option<[u8; 32]>,
+    stored: bool,
 }
 impl Command {
     pub fn owner(&self) -> Owner {
@@ -180,6 +200,10 @@ impl Command {
             lease: self.lease,
             expires: self.expires,
             assignment: self.assignment,
+            stored: matches!(
+                self.action,
+                Action::CreateStored | Action::ResumeStored { .. }
+            ),
         }
     }
     /// Only a successful, authenticated renewal may install the new deadline.
@@ -190,9 +214,14 @@ impl Command {
         }
     }
     pub fn accepted_owner(&self) -> Owner {
+        self.next_owner(None)
+    }
+    /// Storage is selected once by the first authenticated action. Ordinary
+    /// calls and lease extensions must preserve the original session mode.
+    pub fn next_owner(&self, previous: Option<Owner>) -> Owner {
         Owner {
             expires: self.accepted_expiry(),
-            ..self.owner()
+            ..previous.unwrap_or_else(|| self.owner())
         }
     }
     pub fn reusable(&self, result: &Result<Streams>) -> bool {
@@ -212,25 +241,40 @@ impl Command {
             || (owner.is_none()
                 != matches!(
                     self.action,
-                    Action::Create | Action::Resume | Action::Discard
+                    Action::Create
+                        | Action::Resume
+                        | Action::Discard
+                        | Action::CreateStored
+                        | Action::ResumeStored { .. }
                 ))
-            || owner.is_some_and(|prev| prev != self.owner())
+            || owner.is_some_and(|prev| {
+                (prev.lease, prev.expires, prev.assignment)
+                    != (self.lease, self.expires, self.assignment)
+            })
         {
             return Err(Code::StaleFence);
         }
-        if (self.assignment.is_some() || self.action.grant().is_some()) && self.proof.is_none() {
+        if (self.assignment.is_some() || self.action.grant().is_some()) && self.proof.is_none()
+            || matches!(self.action, Action::HibernateStored) && !owner.is_some_and(|o| o.stored)
+        {
             return Err(Code::Forbidden);
         }
         self.check_limits(now)
     }
     pub fn check_limits(&self, now: u64) -> Result<()> {
-        // An enrolled worker has no authority to access a workspace,
-        // credentials, snapshots, or network, even with a broader policy.
+        if !self.action.permits_sequence(self.sequence) {
+            return Err(Code::ResourceExhausted);
+        }
+        // Storage actions require explicit managed admission. Workspaces,
+        // credentials and network remain inaccessible even with a broader policy.
         if let Some(digest) = self.assignment {
             if digest == [0; 32]
                 || !matches!(
                     self.action,
                     Action::Create
+                        | Action::CreateStored
+                        | Action::HibernateStored
+                        | Action::ResumeStored { .. }
                         | Action::Inspect
                         | Action::Renew { .. }
                         | Action::Terminate
@@ -240,7 +284,14 @@ impl Command {
             {
                 return Err(Code::Forbidden);
             }
-        } else if matches!(self.action, Action::Inspect | Action::Renew { .. }) {
+        } else if matches!(
+            self.action,
+            Action::Inspect
+                | Action::Renew { .. }
+                | Action::CreateStored
+                | Action::HibernateStored
+                | Action::ResumeStored { .. }
+        ) {
             return Err(Code::Forbidden);
         }
         let horizon = now.saturating_add(if self.assignment.is_some() {
@@ -265,6 +316,32 @@ pub struct Streams {
     pub stdout: String,
     pub stderr: String,
     pub exit_code: i32,
+}
+impl Streams {
+    /// Only the final publication reply carries this digest. The safe-point
+    /// acknowledgement preceding the image is deliberately empty.
+    pub fn checkpoint(&self) -> Result<[u8; 32]> {
+        if self.exit_code != 0
+            || !self.stderr.is_empty()
+            || self.stdout.len() != 64
+            || !self
+                .stdout
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(Code::OutcomeUnknown);
+        }
+        let mut digest = [0; 32];
+        for (index, byte) in digest.iter_mut().enumerate() {
+            let start = index * 2;
+            *byte = u8::from_str_radix(&self.stdout[start..start + 2], 16)
+                .map_err(|_| Code::OutcomeUnknown)?;
+        }
+        if digest == [0; 32] {
+            return Err(Code::OutcomeUnknown);
+        }
+        Ok(digest)
+    }
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -306,6 +383,106 @@ pub fn idle(stream: &UnixStream) -> bool {
 mod tests {
     use super::*;
     use orion_domain::*;
+    #[test]
+    fn storage_admission_survives_renewal_and_cannot_be_added_mid_session() {
+        let mut cmd = Command {
+            lease: Lease {
+                scope: Scope {
+                    org: OrganizationId::generate(),
+                    project: ProjectId::generate(),
+                },
+                sandbox: SandboxId::generate(),
+                generation: Generation::FIRST,
+                fence: Fence::FIRST.next().unwrap(),
+            },
+            assignment: None,
+            expires: 2000,
+            deadline: 1200,
+            sequence: 0,
+            id: RequestId::generate(),
+            proof: None,
+            action: Action::CreateStored,
+        };
+        assert_eq!(cmd.check(None, 0, 100), Err(Code::Forbidden));
+        cmd.proof = Some(Proof {
+            policy_digest: String::new(),
+            signature: String::new(),
+        });
+        assert_eq!(cmd.check(None, 0, 100), Err(Code::Forbidden));
+        cmd.assignment = Some([1; 32]);
+        assert_eq!(cmd.check(None, 0, 100), Ok(()));
+        let stored = Some(cmd.next_owner(None));
+        cmd.action = Action::Create;
+        let ephemeral = Some(cmd.next_owner(None));
+        cmd.action = Action::ResumeStored {
+            checkpoint: [0; 32],
+        };
+        assert_eq!(cmd.check(None, 0, 100), Err(Code::InvalidArgument));
+        cmd.action = Action::ResumeStored {
+            checkpoint: [1; 32],
+        };
+        assert_eq!(cmd.check(None, 0, 100), Ok(()));
+        assert_eq!(cmd.check(stored, 0, 100), Err(Code::StaleFence));
+        let resumed = Some(cmd.next_owner(None));
+        cmd.sequence = 1;
+        cmd.action = Action::Renew { until: 3000 };
+        assert_eq!(cmd.check(stored, 1, 100), Ok(()));
+        let owners = [stored, resumed, ephemeral].map(|o| Some(cmd.next_owner(o)));
+        cmd.sequence = 2;
+        cmd.expires = 3000;
+        cmd.action = Action::HibernateStored;
+        assert_eq!(cmd.check(owners[0], 2, 100), Ok(()));
+        assert_eq!(cmd.check(owners[1], 2, 100), Ok(()));
+        assert_eq!(cmd.check(owners[2], 2, 100), Err(Code::Forbidden));
+        cmd.sequence = MAX_CALLS + 1;
+        assert_eq!(cmd.check(owners[0], MAX_CALLS + 1, 100), Ok(()));
+        cmd.action = Action::Rewind;
+        assert_eq!(
+            cmd.check(owners[0], MAX_CALLS + 1, 100),
+            Err(Code::ResourceExhausted)
+        );
+        cmd.action = Action::Terminate;
+        assert_eq!(cmd.check(owners[0], MAX_CALLS + 1, 100), Ok(()));
+        cmd.sequence += 1;
+        assert_eq!(
+            cmd.check(owners[0], MAX_CALLS + 2, 100),
+            Err(Code::ResourceExhausted)
+        );
+        cmd.sequence = 2;
+        cmd.action = Action::Hibernate;
+        assert_eq!(cmd.check(owners[0], 2, 100), Err(Code::Forbidden));
+        cmd.action = Action::Capability {
+            grant: Grant::Read,
+            input: "x".to_string(),
+            limit: 5,
+        };
+        assert_eq!(cmd.check(owners[0], 2, 100), Err(Code::Forbidden));
+    }
+
+    #[test]
+    fn checkpoint_reply_requires_canonical_nonzero_receipt_digest() {
+        let mut out = Streams::default();
+        for malformed in [
+            String::new(),
+            "a".repeat(63),
+            "a".repeat(65),
+            "00".repeat(32),
+            "AB".repeat(32),
+            "é".repeat(32),
+            "gg".repeat(32),
+        ] {
+            out.stdout = malformed;
+            assert_eq!(out.checkpoint(), Err(Code::OutcomeUnknown));
+        }
+        out.stdout = "ab".repeat(32);
+        assert_eq!(out.checkpoint(), Ok([0xab; 32]));
+        out.stderr = "invalid".into();
+        assert_eq!(out.checkpoint(), Err(Code::OutcomeUnknown));
+        out.stderr.clear();
+        out.exit_code = 1;
+        assert_eq!(out.checkpoint(), Err(Code::OutcomeUnknown));
+    }
+
     #[test]
     fn managed_renewal_requires_live_authority_and_is_single_use() {
         let lease = Lease {

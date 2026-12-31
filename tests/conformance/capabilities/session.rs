@@ -197,3 +197,141 @@ fn managed_stream_authenticates_each_extension_and_rejects_owner_changes() {
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
     }
 }
+
+fn request(
+    issuer: &Issuer,
+    channel: &mut Channel,
+    cmd: &mut Command,
+    action: Action,
+) -> Result<Streams> {
+    cmd.action = action;
+    cmd.id = RequestId::generate();
+    issuer.bind(cmd, boot_ms()).unwrap();
+    write_frame(&mut *channel, cmd).unwrap();
+    read_frame::<Reply>(channel).unwrap().verify(cmd)
+}
+
+#[test]
+fn managed_handoff_binds_signed_receipt_and_consumes_before_reply() {
+    const MEMORY: &[u8] = b"synthetic managed VM state";
+    let d = tempfile::tempdir().unwrap();
+    let (issuer, broker, mut cmd) = setup(d.path());
+    cmd.assignment = Some([11; 32]);
+    cmd.lease.fence = Fence::FIRST.next().unwrap();
+    let source = cmd.lease;
+    let name = writer(&cmd).unwrap().name();
+    let dir = d.path().join(format!("managed-{name}"));
+    let record = d.path().join(REGISTRY).join(name).join("authority");
+    let ready = dir.join("checkpoint/ready");
+    let (socket, peer) = UnixStream::pair().unwrap();
+    let mut channel = Channel::new(peer, until(cmd.deadline));
+    let task = std::thread::spawn(move || broker.serve(socket));
+    request(&issuer, &mut channel, &mut cmd, Action::CreateStored).unwrap();
+    assert!(record.is_file());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    let expiry = cmd.expires + 1000;
+    cmd.sequence += 1;
+    request(
+        &issuer,
+        &mut channel,
+        &mut cmd,
+        Action::Renew { until: expiry },
+    )
+    .unwrap();
+    cmd.expires = expiry;
+    cmd.sequence += 1;
+    let barrier = request(&issuer, &mut channel, &mut cmd, Action::HibernateStored).unwrap();
+    assert!(barrier.stdout.is_empty());
+    write_image(&mut channel, MEMORY).unwrap();
+    let checkpoint = read_frame::<Reply>(&mut channel)
+        .unwrap()
+        .verify(&cmd)
+        .unwrap()
+        .checkpoint()
+        .unwrap();
+    task.join().unwrap().unwrap();
+    assert_eq!(
+        &checkpoint,
+        orion_artifacts::Digest::of(&fs::read(&ready).unwrap()).as_bytes()
+    );
+    assert!(!dir.join("files").exists());
+
+    // Restart with only the original policy, vault root and persistent storage.
+    let broker = Broker {
+        base: d.path().into(),
+        creation: Mutex::new(()),
+        vault: Vault::new(&[12; 32]).unwrap(),
+        policy: Verified::load(&issuer.bundle().unwrap(), issuer.public(), 1).unwrap(),
+    };
+    cmd.sequence = 0;
+    cmd.assignment = None;
+    cmd.action = Action::Discard;
+    issuer.bind(&mut cmd, boot_ms()).unwrap();
+    assert!(broker.open(&cmd).is_err());
+    cmd.assignment = Some([12; 32]);
+    cmd.lease.generation = source.generation.next().unwrap().next().unwrap();
+    cmd.lease.fence = source.fence.next().unwrap();
+    cmd.action = Action::ResumeStored {
+        checkpoint: [13; 32],
+    };
+    issuer.bind(&mut cmd, boot_ms()).unwrap();
+    assert!(broker.open(&cmd).is_err());
+    assert!(ready.is_file());
+
+    let (socket, peer) = UnixStream::pair().unwrap();
+    let mut channel = Channel::new(peer, until(cmd.deadline));
+    std::thread::scope(|scope| {
+        let task = scope.spawn(|| broker.serve(socket));
+        request(
+            &issuer,
+            &mut channel,
+            &mut cmd,
+            Action::ResumeStored { checkpoint },
+        )
+        .unwrap();
+        assert!(!ready.exists());
+        assert_eq!(read_image(&mut channel).unwrap().as_slice(), MEMORY);
+        read_frame::<Reply>(&mut channel)
+            .unwrap()
+            .verify(&cmd)
+            .unwrap();
+        assert!(broker.open(&cmd).is_err());
+        cmd.sequence += 1;
+        request(&issuer, &mut channel, &mut cmd, Action::Terminate).unwrap();
+        assert!(!dir.exists());
+        assert!(record.is_file());
+        task.join().unwrap().unwrap();
+    });
+    cmd.sequence = 0;
+    cmd.action = Action::ResumeStored { checkpoint };
+    issuer.bind(&mut cmd, boot_ms()).unwrap();
+    assert!(broker.open(&cmd).is_err());
+    cmd.lease = source;
+    cmd.assignment = Some([11; 32]);
+    cmd.action = Action::CreateStored;
+    issuer.bind(&mut cmd, boot_ms()).unwrap();
+    assert!(broker.open(&cmd).is_err());
+    assert!(!dir.exists());
+}
+
+#[test]
+fn managed_stop_never_acknowledges_or_erases_unexpected_data() {
+    let d = tempfile::tempdir().unwrap();
+    let (issuer, broker, mut cmd) = setup(d.path());
+    cmd.assignment = Some([21; 32]);
+    cmd.lease.fence = Fence::FIRST.next().unwrap();
+    let dir = d
+        .path()
+        .join(format!("managed-{}", writer(&cmd).unwrap().name()));
+    let (socket, peer) = UnixStream::pair().unwrap();
+    let mut channel = Channel::new(peer, until(cmd.deadline));
+    let task = std::thread::spawn(move || broker.serve(socket));
+    request(&issuer, &mut channel, &mut cmd, Action::CreateStored).unwrap();
+    let unexpected = dir.join("foreign");
+    fs::write(&unexpected, []).unwrap();
+    cmd.sequence += 1;
+    assert!(request(&issuer, &mut channel, &mut cmd, Action::Terminate).is_err());
+    task.join().unwrap().unwrap();
+    assert!(unexpected.exists());
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+}

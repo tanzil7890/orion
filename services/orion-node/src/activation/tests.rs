@@ -1,7 +1,9 @@
 //! Deterministic runner observations, with no VM or work executed by the host.
 mod persistence;
+mod stored;
 use super::*;
 use orion_domain::*;
+use orion_placement::Resources;
 use std::{fs, os::unix::fs::PermissionsExt};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -42,6 +44,17 @@ impl Runner for Probe {
             return Err(Code::OutcomeUnknown);
         }
         self.status = Status::Stopped;
+        Ok(self.status)
+    }
+    fn hibernate(&mut self, _: &Command) -> Result<Status> {
+        if self.disconnected {
+            return Err(Code::OutcomeUnknown);
+        }
+        if matches!(self.status, Status::Ready(_)) {
+            self.status = Status::Hibernated {
+                checkpoint: stored::DIGEST,
+            };
+        }
         Ok(self.status)
     }
 }

@@ -6,6 +6,8 @@ fn main() {
 }
 #[cfg(target_os = "linux")]
 mod calls;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod managed;
 #[cfg(target_os = "linux")]
 mod service;
 #[cfg(target_os = "linux")]

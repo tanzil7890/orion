@@ -1,15 +1,18 @@
 //! Single-owner activation admission. No runner access from untrusted frames.
 //! The Linux process journal independently guards slot and process identity.
 mod journal;
+mod ownership;
 #[cfg(test)]
 mod tests;
 
 use journal::Journal;
-use orion_domain::{RequestId, Scope};
+use orion_domain::{Capability, Fence, Generation, RequestId, Scope};
 use orion_errors::{Code, Result};
-use orion_placement::{Lease, Node, Resources};
-use orion_protocol::activation::{Action, Command, Offer, Outcome, Receipt, Signer, verify};
-use orion_runtime_api::FLASH_SLOT_LIMITS;
+use orion_placement::{Lease, Node};
+use orion_protocol::activation::{
+    Action, Command, Offer, Outcome, Receipt, STORED_DISK_MIB, Signer, verify,
+};
+use orion_runtime_api::{FLASH_SLOT_LIMITS, flash_registration};
 use rustix::time::{ClockId, clock_gettime};
 use std::{path::Path, time::Duration};
 
@@ -76,6 +79,10 @@ pub enum Status {
     Ready(Deadline),
     /// Confirmed absence of the exact activation and all its writers.
     Stopped,
+    /// Confirmed worker exit after broker publication and directory sync.
+    Hibernated {
+        checkpoint: [u8; 32],
+    },
     Unknown,
 }
 
@@ -93,6 +100,9 @@ pub trait Runner {
     fn stop(&mut self, _command: &Command) -> Result<Status> {
         Err(Code::UnsupportedCapability)
     }
+    fn hibernate(&mut self, _command: &Command) -> Result<Status> {
+        Err(Code::UnsupportedCapability)
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -101,6 +111,9 @@ enum History {
     // A previously unknown command was inspected before any Start.
     InspectionOnly,
     Started,
+    Stored,
+    Hibernating,
+    Hibernated([u8; 32]),
     Stopping,
     Stopped,
 }
@@ -142,7 +155,29 @@ fn validate(node: &Node, cmd: &Command) -> Result<()> {
     if cmd.ticket == cmd.challenge || node.template_digest != cmd.digest {
         return Err(Code::Forbidden);
     }
-    validate_lease(node, cmd.lease)
+    validate_lease(node, cmd.lease)?;
+    if matches!(
+        cmd.action,
+        Action::StartStored | Action::Hibernate | Action::Resume { .. }
+    ) {
+        if !storage_profile(node) || cmd.lease.resources.disk_mib < STORED_DISK_MIB {
+            return Err(Code::UnsupportedCapability);
+        }
+        if cmd.action == Action::StartStored
+            && (cmd.lease.generation != Generation::FIRST
+                || cmd.lease.fence != Fence::FIRST.next()?)
+            || matches!(cmd.action, Action::Resume { checkpoint } if checkpoint == [0; 32])
+        {
+            return Err(Code::StaleFence);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn storage_profile(node: &Node) -> bool {
+    let mut expected = flash_registration().capabilities;
+    expected.insert(Capability::DurableCheckpoint);
+    node.template == "flash.v2" && node.network_class == "none" && node.capabilities == expected
 }
 
 impl<R: Runner> Agent<R> {
@@ -229,23 +264,28 @@ impl<R: Runner> Agent<R> {
         self.pending = None;
         let deadline = Deadline::issue(sent, cmd.budget_ms)?;
         validate(&self.node, &cmd)?;
-        if matches!(cmd.action, Action::Start | Action::Renew)
-            && (!self.healthy() || (self.node.draining && cmd.action == Action::Start))
+        let starting = matches!(
+            cmd.action,
+            Action::Start | Action::StartStored | Action::Resume { .. }
+        );
+        if (starting && self.node.draining)
+            || ((starting || matches!(cmd.action, Action::Renew | Action::Hibernate))
+                && !self.healthy())
         {
             return Err(Code::Unavailable);
         }
         let existing = self.authority(&cmd)?;
         let status = match cmd.action {
-            Action::Start => {
+            Action::Start | Action::StartStored | Action::Resume { .. } => {
                 if existing != History::New {
                     return Err(Code::StaleFence);
                 }
-                self.admit(cmd.lease.resources, deadline)?;
+                self.admit(&cmd, deadline)?;
                 self.intent(&cmd, bytes, deadline)?;
                 self.runner.start(&cmd, deadline).unwrap_or(Status::Unknown)
             }
             Action::Renew => {
-                if existing != History::Started {
+                if !matches!(existing, History::Started | History::Stored) {
                     return Err(Code::StaleFence);
                 }
                 match self.runner.inspect(&cmd).unwrap_or(Status::Unknown) {
@@ -260,8 +300,20 @@ impl<R: Runner> Agent<R> {
                     other => other,
                 }
             }
+            Action::Hibernate => {
+                if existing != History::Stored {
+                    return Err(Code::StaleFence);
+                }
+                // As with Stop, a durable withdrawal prevents renewal even
+                // if publication or worker quiescence cannot be confirmed.
+                self.intent(&cmd, bytes, deadline)?;
+                match self.runner.hibernate(&cmd) {
+                    Ok(status @ Status::Hibernated { .. }) => status,
+                    _ => Status::Unknown,
+                }
+            }
             Action::Stop => {
-                if existing != History::Started {
+                if !matches!(existing, History::Started | History::Stored) {
                     return Err(Code::StaleFence);
                 }
                 // A crash here must never restore the ability to renew.
@@ -283,8 +335,16 @@ impl<R: Runner> Agent<R> {
                 }
                 match existing {
                     History::Stopped => Status::Stopped,
+                    History::Hibernated(checkpoint) => Status::Hibernated { checkpoint },
                     _ => match self.runner.inspect(&cmd).unwrap_or(Status::Unknown) {
-                        Status::Ready(_) if existing != History::Started => Status::Unknown,
+                        Status::Ready(_)
+                            if !matches!(existing, History::Started | History::Stored) =>
+                        {
+                            Status::Unknown
+                        }
+                        Status::Hibernated { .. } if existing != History::Hibernating => {
+                            Status::Unknown
+                        }
                         other => other,
                     },
                 }
@@ -299,7 +359,19 @@ impl<R: Runner> Agent<R> {
             {
                 Outcome::Ready
             }
-            Status::Stopped => Outcome::Stopped,
+            Status::Stopped
+                if cmd.action == Action::Stop
+                    || (!matches!(existing, History::Stored | History::Hibernating)
+                        && !matches!(cmd.action, Action::StartStored | Action::Resume { .. })) =>
+            {
+                Outcome::Stopped
+            }
+            Status::Hibernated { checkpoint }
+                if checkpoint != [0; 32]
+                    && matches!(cmd.action, Action::Hibernate | Action::Inspect) =>
+            {
+                Outcome::Hibernated { checkpoint }
+            }
             _ => Outcome::Unknown,
         };
         let response = self.key.sign(&Receipt {
@@ -326,77 +398,6 @@ impl<R: Runner> Agent<R> {
         self.journal.intent(cmd, bytes)?;
         if !self.healthy() || deadline.remaining() <= READY_MARGIN {
             return Err(Code::DeadlineExceeded);
-        }
-        Ok(())
-    }
-
-    /// Preserve the high-water fence across node restart and failed effects.
-    fn authority(&mut self, cmd: &Command) -> Result<History> {
-        self.journal.check()?;
-        let Some(entry) = self
-            .journal
-            .entries
-            .get_mut(&(cmd.scope, cmd.lease.sandbox))
-        else {
-            return Ok(History::New);
-        };
-        let old = entry.command.lease;
-        if old == cmd.lease {
-            return Ok(if entry.stopped {
-                History::Stopped
-            } else if entry.command.action == Action::Inspect {
-                History::InspectionOnly
-            } else if entry.command.action == Action::Stop {
-                History::Stopping
-            } else {
-                History::Started
-            });
-        }
-        if old.fence >= cmd.lease.fence
-            || old.generation > cmd.lease.generation
-            || old.id == cmd.lease.id
-        {
-            return Err(Code::StaleFence);
-        }
-        if !entry.stopped {
-            if self.runner.inspect(&entry.command) != Ok(Status::Stopped) {
-                return Err(Code::Conflict);
-            }
-            entry.stopped = true;
-        }
-        Ok(History::New)
-    }
-
-    /// Charge uncertain assignments in full. Only a positive inspection of
-    /// termination can free a slot, including after reboot or loss of contact.
-    fn admit(&mut self, demand: Resources, deadline: Deadline) -> Result<()> {
-        // When there is already room, no external probe is necessary.
-        let total = self
-            .journal
-            .entries
-            .values()
-            .filter(|e| !e.stopped)
-            .try_fold(demand, |used, e| {
-                used.checked_add(e.command.lease.resources)
-            });
-        if total.is_some_and(|r| self.node.capacity.fits(r)) {
-            return Ok(());
-        }
-        let mut used = demand;
-        for entry in self.journal.entries.values_mut().filter(|e| !e.stopped) {
-            if deadline.remaining() <= READY_MARGIN {
-                return Err(Code::DeadlineExceeded);
-            }
-            if self.runner.inspect(&entry.command) == Ok(Status::Stopped) {
-                entry.stopped = true;
-                continue;
-            }
-            used = used
-                .checked_add(entry.command.lease.resources)
-                .ok_or(Code::ResourceExhausted)?;
-            if !self.node.capacity.fits(used) {
-                return Err(Code::ResourceExhausted);
-            }
         }
         Ok(())
     }

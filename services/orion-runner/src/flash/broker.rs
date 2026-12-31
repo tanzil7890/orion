@@ -53,13 +53,22 @@ impl Broker {
         let ch = self.0.as_mut().ok_or(Code::Unavailable)?;
         ch.until(super::until(cmd.deadline));
         write_frame(&mut *ch, cmd).map_err(unknown)?;
-        read_frame::<Reply>(ch).map_err(unknown)?.verify(cmd)
+        let ack = read_frame::<Reply>(ch).map_err(unknown)?.verify(cmd)?;
+        if matches!(cmd.action, Action::HibernateStored)
+            && (ack.exit_code != 0 || !ack.stdout.is_empty() || !ack.stderr.is_empty())
+        {
+            return Err(Code::OutcomeUnknown);
+        }
+        Ok(ack)
     }
-    pub fn save(&mut self, cmd: &Command, data: &[u8]) -> Result<()> {
+    pub fn save(&mut self, cmd: &Command, data: &[u8]) -> Result<Streams> {
         let ch = self.0.as_mut().ok_or(Code::Forbidden)?;
         write_image(&mut *ch, data).map_err(unknown)?;
-        read_frame::<Reply>(ch).map_err(unknown)?.verify(cmd)?;
-        Ok(())
+        let output = read_frame::<Reply>(ch).map_err(unknown)?.verify(cmd)?;
+        if matches!(cmd.action, Action::HibernateStored) {
+            output.checkpoint()?;
+        }
+        Ok(output)
     }
     pub fn take(&mut self, cmd: &Command) -> Result<Vec<u8>> {
         let ch = self.0.as_mut().ok_or(Code::Forbidden)?;
