@@ -1,0 +1,39 @@
+[Unit]
+Description=Orion private Flash edge qualification
+
+[Service]
+Type=exec
+User=orion-edge
+Group=orion-edge
+ExecStart=/run/orion-flash-config/orion-edge qualify
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/orion-edge /run/orion-edge-admin
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+LimitCORE=0
+LimitNOFILE=64
+MemoryMax=96M
+MemorySwapMax=0
+TasksMax=12
+CPUQuota=100%
+RuntimeMaxSec=180s
+TimeoutStopSec=3s
+KillMode=control-group

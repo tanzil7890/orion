@@ -712,6 +712,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-edge"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-crypto",
+ "orion-domain",
+ "orion-errors",
+ "orion-exec",
+ "orion-placement",
+ "orion-protocol",
+ "ring",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
+]
+
+[[package]]
 name = "orion-errors"
 version = "0.1.0-dev"
 dependencies = [
@@ -766,7 +784,9 @@ dependencies = [
 name = "orion-node"
 version = "0.1.0-dev"
 dependencies = [
+ "hex",
  "orion-domain",
+ "orion-edge",
  "orion-errors",
  "orion-placement",
  "orion-policy",

@@ -16,6 +16,7 @@ struct Slot {
 #[derive(Clone)]
 pub struct LiveSessions {
     scope: Scope,
+    policy_digest: String,
     slots: Arc<Mutex<HashMap<SandboxId, Slot>>>,
     spares: Arc<Mutex<Vec<Spare>>>,
 }
@@ -50,6 +51,32 @@ impl LiveSessions {
             return Err(Code::StaleFence);
         }
         Ok(entry.session.clone())
+    }
+
+    /// Replay and stream control require the same current grant as execution.
+    /// Never substitute the deadline in a route credential for worker state.
+    pub fn route_budget(
+        &self,
+        scope: Scope,
+        lease: GrantLease,
+        policy_digest: &str,
+    ) -> Result<u64> {
+        if policy_digest != self.policy_digest {
+            return Err(Code::Forbidden);
+        }
+        let session = self.get(scope, lease)?;
+        if !session.alive() {
+            return Err(Code::Unavailable);
+        }
+        session
+            .expires()
+            .checked_sub(boot_ms())
+            .filter(|ms| *ms > 0)
+            .ok_or(Code::DeadlineExceeded)
+    }
+
+    pub fn cancel(&self, scope: Scope, lease: GrantLease, id: RequestId) -> Result<()> {
+        self.get(scope, lease)?.cancel(id)
     }
 
     pub fn dispatch(
@@ -105,6 +132,12 @@ impl LiveRunner {
         }
         let sessions = LiveSessions {
             scope,
+            policy_digest: pool
+                .issuer
+                .as_ref()
+                .ok_or(Code::Forbidden)?
+                .policy()
+                .digest()?,
             slots: Default::default(),
             spares: pool.spares.clone(),
         };

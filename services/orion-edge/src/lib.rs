@@ -1,0 +1,23 @@
+//! Offline regional routing. No control service, database driver or VM backend.
+pub mod auth;
+pub mod directory;
+mod limits;
+pub mod metrics;
+pub mod node;
+pub mod proxy;
+#[cfg(all(feature = "dev-edge", not(debug_assertions)))]
+compile_error!("Edge qualification is unavailable in production builds");
+#[cfg(all(target_os = "linux", feature = "dev-edge"))]
+pub mod transport;
+
+pub use orion_crypto::route_token::{Binding, Claims, Update, Verifier};
+pub use orion_exec::stream::{Batch, Frame, Input, Output};
+use serde::{Deserialize, Serialize};
+
+/// Both fields are credentials or carry client-private data. Never derive Debug.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub token: String,
+    pub frame: Frame,
+}

@@ -74,6 +74,15 @@ runner-smoke:
 test-runner: runner-smoke
     python3 tests/integration/node-runner/runner_test.py
 
+# In-process routing and preview client tests. Real VM checks use isolated Linux.
+test-edge:
+    cargo test --locked -p orion-edge -p orion-crypto -p orion-exec --all-features
+    python3 tests/integration/edge-node/preview_test.py
+
+# Offline token verification and hot dispatch overhead, excluding VM and transport.
+benchmark-edge:
+    cargo test --locked --release -p orion-edge --test dispatch -- --ignored --nocapture --test-threads=1
+
 # Native Apple Silicon development. No service or administrator privileges.
 setup-mac:
     python3 tools/mac.py setup
