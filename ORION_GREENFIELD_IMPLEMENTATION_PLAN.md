@@ -21,7 +21,8 @@
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
 | 6 · Persistent control plane | Complete for one-region development with same-node Linux Flash v2 recovery | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
-| 7–15 · Regional edge through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
+| 7 · Regional edge | Complete for private same-host Linux Flash v2 development | [Execution path](docs/architecture/data-plane-routing.md) · [qualification](docs/development/implementation-status.md#milestone-7-handoff) |
+| 8–15 · Images through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -3494,6 +3495,17 @@ docs/adr/0018-transactional-outbox.md
 
 ## Milestone 7 — Regional Edge and Direct Data-Plane Routing
 
+**Complete for private same-host Linux development.** Packages 28 and 29
+cover a replaceable edge for one enrolled Linux Flash v2 node. At
+`cd71fc9` the [KVM exercise](https://github.com/tanzil7890/orion/actions/runs/53063597764/job/164314221896)
+continued with PostgreSQL stopped and the controller gone. Ordered
+output resumed after edge replacement with the same VM identity and
+counter. Both hibernate and stop revoked the old route. See
+[verification timings and counters](docs/benchmarks/edge-dispatch.md). The
+[trust decision](docs/adr/0019-short-lived-route-tokens.md) and
+[drain procedure](docs/operations/edge-drain.md) apply to local Unix
+channels. Public and cross-host serving remain disabled.
+
 ### Goal
 
 Remove control-plane/database dependencies from ready-sandbox execution and provide resumable, bounded streaming.
@@ -4433,8 +4445,8 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 25. **Transactional operation/outbox** — [process exit and replay tests](tests/chaos/control-restart/replay.rs).
 - [x] 26. **Single-region scheduler and reservations** — [capacity races](tests/integration/postgres/reservation.rs) and [lease expiry](tests/integration/postgres/placement.rs) in the PostgreSQL adapter.
 - [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation), [signed stop](tests/chaos/control-restart/stop.rs), [same-node recovery](tests/conformance/runtime/flash/recovery.py) and [durable HTTP model](docs/adr/0031-postgres-development-http.md).
-- [ ] 28. **Regional edge and route tokens**.
-- [ ] 29. **Exec streaming and reconnect**.
+- [x] 28. **Regional edge and route tokens** — [offline verification, bounded directory and authenticated node connections](docs/architecture/data-plane-routing.md).
+- [x] 29. **Exec streaming and reconnect** — [flow control and replay](tests/chaos/stream-reconnect/reconnect.rs), [live drain and replacement](docs/development/implementation-status.md#milestone-7-handoff).
 - [ ] 30. **Image/template manifest and builder seed**.
 
 Continue with the PR 31–62 workbook in Section 37. Do not create one large “finish Orion” change.
@@ -5046,7 +5058,9 @@ not mark a production gate as passed.
 - [x] Milestone 6 package 27. [Registration](crates/orion-store/src/nodes.rs), [reconciliation](services/orion-control/src/wiring/reconcile.rs) and [node journal](services/orion-node/src/activation/journal.rs). Run `just test-postgres`.
 - [x] Milestone 6 follow-up. [Scoped PostgreSQL pages](tests/integration/postgres/pages.rs), [HTTP crash and outage recovery](tests/contract/postgres_http_test.py) and [signed withdrawal](tests/chaos/control-restart/stop.rs). Run `just dev-postgres` for the temporary model.
 - [x] Milestone 6 exit checks for the [private PostgreSQL and KVM deployment](docs/development/implementation-status.md#milestone-6-handoff) at `d48f76d`. The HTTP API still models lifecycle operations.
-- [ ] Next, Milestone 7 package 28. Regional edge and short-lived route tokens with bounded revocation and stale generation and fence rejection.
+- [x] Milestone 7 package 28. [Scoped execution grants and offline routing](docs/adr/0019-short-lived-route-tokens.md). Run `just test-postgres` and `just benchmark-edge`.
+- [x] Milestone 7 package 29. [Ordered reconnect and edge replacement](docs/development/implementation-status.md#milestone-7-handoff) on a live managed VM. Run `just test-edge` and the disposable Linux workflow.
+- [ ] Next, Milestone 8 package 30. Immutable image and template manifests and an isolated builder seed. Keep arbitrary image admission disabled.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, production database failover, portable recovery, production isolation and performance qualification.
 

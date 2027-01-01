@@ -134,3 +134,32 @@ none is set. Check readiness with `curl -fsS http://127.0.0.1:8080/health/ready`
 For authenticated clients use the exports in the [local API guide](local-api.md)
 before starting the server. The model forgets all data on exit. Linux
 qualification runs separately in [CI](ci.md).
+
+## Regional edge
+
+Use the workspace Rust toolchain, Python 3.11+ and Node 22.17+ with
+TypeScript stripping. The preview clients use standard libraries only.
+On a Mac with Homebrew and no compatible Node, run `brew install node@22`
+and add `export PATH="$(brew --prefix node@22)/bin:$PATH"` in this shell.
+From the repository root run
+
+```bash
+just test-edge
+just test-postgres
+just benchmark-edge
+```
+
+The first command exercises signatures, stream limits, interrupted calls
+and both preview clients over private test sockets. The second uses the
+[local PostgreSQL setup](#postgresql-16) to test admission and withdrawal.
+The last command times release builds without a worker. No guest runs in
+these three checks.
+
+Real execution uses the [isolated Linux job](ci.md#work-branch-checks).
+Its supervisor starts a separate edge and private client, stops the
+database and replaces the edge during a response. It owns all disposable
+accounts, services and credentials. Do not run it on a workstation.
+Neither `just dev-mac` nor `just dev-postgres` exposes the private edge.
+For limits, denied requests or ambiguous outcomes see the
+[routing guide](../architecture/data-plane-routing.md) and
+[drain procedure](../operations/edge-drain.md).

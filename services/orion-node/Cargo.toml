@@ -30,6 +30,8 @@ rustix.workspace = true
 orion-policy = { workspace = true, optional = true }
 
 [dev-dependencies]
+orion-edge = { workspace = true, features = ["dev-edge"] }
+hex.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 

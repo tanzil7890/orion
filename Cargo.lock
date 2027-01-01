@@ -658,15 +658,18 @@ name = "orion-control"
 version = "0.1.0-dev"
 dependencies = [
  "axum",
+ "hex",
  "hyper",
  "hyper-util",
  "orion-api-types",
  "orion-application",
+ "orion-crypto",
  "orion-domain",
  "orion-errors",
  "orion-eventing",
  "orion-node",
  "orion-placement",
+ "orion-policy",
  "orion-protocol",
  "orion-runtime-api",
  "orion-runtime-fake",
@@ -686,9 +689,15 @@ dependencies = [
 name = "orion-crypto"
 version = "0.1.0-dev"
 dependencies = [
+ "hex",
  "orion-artifacts",
+ "orion-domain",
  "orion-errors",
+ "orion-placement",
  "ring",
+ "serde",
+ "serde_json",
+ "uuid",
  "zeroize",
 ]
 
@@ -699,6 +708,24 @@ dependencies = [
  "orion-errors",
  "serde",
  "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "orion-edge"
+version = "0.1.0-dev"
+dependencies = [
+ "orion-crypto",
+ "orion-domain",
+ "orion-errors",
+ "orion-exec",
+ "orion-placement",
+ "orion-protocol",
+ "ring",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
  "uuid",
 ]
 
@@ -727,6 +754,7 @@ dependencies = [
  "orion-policy",
  "serde",
  "serde_json",
+ "subtle",
  "tempfile",
 ]
 
@@ -756,7 +784,9 @@ dependencies = [
 name = "orion-node"
 version = "0.1.0-dev"
 dependencies = [
+ "hex",
  "orion-domain",
+ "orion-edge",
  "orion-errors",
  "orion-placement",
  "orion-policy",

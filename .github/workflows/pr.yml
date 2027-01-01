@@ -2,7 +2,7 @@ name: Orion checks
 on:
   pull_request:
   push:
-    branches: [main, work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres]
+    branches: [main, work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge]
 permissions:
   contents: read
 jobs:
@@ -17,6 +17,13 @@ jobs:
       - run: bash tools/ci/setup.sh
       - run: just bootstrap
       - run: just check
+      - name: Verify offline routes, exec streaming and preview clients
+        run: |
+          for bin in "$RUNNER_TOOL_CACHE"/node/22.*/x64/bin; do
+            if [[ -x "$bin/node" ]]; then export PATH="$bin:$PATH"; fi
+          done
+          just test-edge
+          just benchmark-edge
       - name: Test tenant isolation and migrations on private PostgreSQL 16
         run: just test-postgres
       - run: just test-runner

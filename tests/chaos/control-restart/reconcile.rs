@@ -5,6 +5,7 @@ mod checkpoint;
 mod fixture;
 #[path = "../../integration/postgres/profile.rs"]
 mod profile;
+mod route;
 mod stop;
 mod worker;
 use fixture::Fixture;

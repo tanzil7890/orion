@@ -1,0 +1,38 @@
+[package]
+name = "orion-edge"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+dev-edge = []
+
+[dependencies]
+orion-crypto = { workspace = true, features = ["routing"] }
+orion-domain.workspace = true
+orion-errors.workspace = true
+orion-exec = { workspace = true, features = ["streams"] }
+orion-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+orion-placement.workspace = true
+uuid.workspace = true
+ring.workspace = true
+
+[[test]]
+name = "routing"
+path = "../../tests/integration/edge-node/routing.rs"
+
+[[test]]
+name = "dispatch"
+path = "../../tests/performance/exec-dispatch/dispatch.rs"

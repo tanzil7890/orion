@@ -2,6 +2,9 @@ syntax = "proto3";
 
 package orion.v1;
 
+// Sequences start at 1 in each direction. The cumulative acknowledgment
+// covers both output streams. The transport must authenticate each peer
+// and enforce the encoded frame limit before allocating the payload.
 message ExecFrame {
   string exec_id = 1;
   uint64 sequence = 2;
@@ -10,5 +13,51 @@ message ExecFrame {
     bytes stderr = 4;
     int32 exit_code = 5;
     bool cancel = 6;
+    ExecStart start = 10;
+    ExecStdin stdin = 11;
+    ExecWindow window_update = 12;
+    ExecWindow resume = 13;
+    bool heartbeat = 14;
+    bool close = 15;
+    string status = 16;
+    ExecExit exit = 17;
   }
+  uint32 version = 7;
+  uint32 stream_id = 8;
+  uint64 ack_sequence = 9;
+  bytes resume_token = 18;
+}
+
+message ExecStart {
+  string component = 1;
+  uint32 timeout_ms = 2;
+  uint32 limit = 3;
+  uint32 window = 4;
+}
+
+message ExecStdin {
+  bytes data = 1;
+  bool end = 2;
+}
+
+message ExecWindow {
+  uint32 window = 1;
+}
+
+message ExecExit {
+  optional int32 code = 1;
+  optional int32 signal = 2;
+  string reason = 3;
+  uint64 started_ms = 4;
+  uint64 ended_ms = 5;
+  uint64 duration_us = 6;
+  uint32 stdout_bytes = 7;
+  uint32 stderr_bytes = 8;
+}
+
+message ExecBatch {
+  uint32 version = 1;
+  string exec_id = 2;
+  uint64 next_sequence = 3;
+  repeated ExecFrame frames = 4;
 }

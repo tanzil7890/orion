@@ -76,3 +76,15 @@ The control process, node and worker never receive the vault root. Recovery
 retains its one-use fence and exposure checks. See the
 [format](docs/architecture/snapshot-format-v1.md) and
 [storage decision](docs/adr/0015-content-addressed-local-cache.md).
+
+## Private execution routing
+
+The [regional edge](docs/architecture/data-plane-routing.md) verifies
+short-lived signed exec grants, enforces quotas and forwards bounded frames
+to the assigned node over authenticated Unix sockets. Only the controller
+can obtain a new grant window from PostgreSQL. The node rechecks the
+current lease and policy even for a replay. It owns the ordered stream
+state so a replacement edge needs only a signed route and the client's
+private cursor. [ADR 0019](docs/adr/0019-short-lived-route-tokens.md)
+defines the trust boundary. This debug-only Linux profile is separate
+from the modeled HTTP service and Apple Silicon launcher.

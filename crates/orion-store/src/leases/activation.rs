@@ -10,7 +10,7 @@ fn fingerprint(cmd: &Command) -> Result<[u8; 32]> {
 }
 
 impl Repository<'_> {
-    fn live_key(&mut self, node: NodeId, starting: bool) -> Result<[u8; 32]> {
+    pub(super) fn live_key(&mut self, node: NodeId, starting: bool) -> Result<[u8; 32]> {
         let row = self
             .tx
             .query_opt(

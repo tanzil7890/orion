@@ -21,7 +21,7 @@ for package in ["orion-domain", "orion-errors", "orion-state-machine", "orion-ev
 for package in ["orion-control", "orion-node"]:
     tree = subprocess.check_output(
         ["cargo","tree","--locked","-p",package,"-e","normal"],text=True)
-    for dependency in ("orion-runtime-flash", "orion-crypto", "orion-snapshot", "orion-cas", "orion-store", "orion-eventing", "orion-placement", "postgres v", "tokio-postgres v"):
+    for dependency in ("orion-edge", "orion-runtime-flash", "orion-crypto", "orion-snapshot", "orion-cas", "orion-store", "orion-eventing", "orion-placement", "postgres v", "tokio-postgres v"):
         if dependency in tree:
             raise SystemExit(f"Development dependency {dependency} linked into {package}")
 
@@ -44,3 +44,17 @@ model = subprocess.run(
      "--features", "dev-postgres"], text=True, capture_output=True)
 if model.returncode == 0 or "Model runtime is unavailable in production builds" not in model.stderr:
     raise SystemExit("Missing or inconclusive PostgreSQL model exclusion check")
+
+edge = subprocess.run(
+    ["cargo", "check", "--locked", "--release", "-p", "orion-edge", "--features", "dev-edge"],
+    text=True, capture_output=True)
+if edge.returncode == 0 or "Edge qualification is unavailable in production builds" not in edge.stderr:
+    raise SystemExit("Missing or inconclusive edge production exclusion check")
+
+tree = subprocess.check_output(
+    ["cargo", "tree", "--locked", "-p", "orion-edge", "--features", "dev-edge", "-e", "normal"],
+    text=True)
+for forbidden in ("orion-control", "orion-store", "postgres v", "orion-node", "orion-runtime-flash",
+                  "orion-runtime-fake", "orion-broker"):
+    if forbidden in tree:
+        raise SystemExit(f"Control or execution dependency {forbidden} linked into edge")

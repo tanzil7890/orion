@@ -89,6 +89,8 @@ fn lost_capture_and_resume_receipts_converge_by_inspection() -> Result<()> {
     assert_eq!(ctl.step(s, lab.op.id, &needs(), &mut node)?, Outcome::Ready);
     let lease = lab.lease()?;
     assert_eq!(lease.fence, Fence::FIRST.next()?);
+    let route = |target| pool.transaction(s, |r| r.route_window(target));
+    let prior_route = route(lease)?;
     charge(&lab, 1, DISK);
     let prior = version(&lab)?;
     assert_eq!(
@@ -107,6 +109,7 @@ fn lost_capture_and_resume_receipts_converge_by_inspection() -> Result<()> {
     let old = node.0.apply(&lab.control.sign(&renewal)?)?;
     let capture = ctl.request_hibernate(s, lease, prior)?;
     assert_eq!(capture.kind, Kind::Hibernate);
+    assert_eq!(route(lease), Err(Code::StaleFence));
     assert_eq!(scan()?, [lab.op.id]);
     assert_eq!(
         pool.transaction(s, |r| r.accept_activation(lease, &old)),
@@ -194,6 +197,7 @@ fn lost_capture_and_resume_receipts_converge_by_inspection() -> Result<()> {
         Err(Code::OutcomeUnknown)
     );
     let current = pool.transaction(s, |r| r.assignment(resume.id))?;
+    assert_eq!(route(current), Err(Code::StaleFence));
     assert_ne!(current.id, lease.id);
     assert_eq!(current.node, lease.node);
     assert_eq!(current.fence, lease.fence.next()?);
@@ -205,6 +209,8 @@ fn lost_capture_and_resume_receipts_converge_by_inspection() -> Result<()> {
     );
     let mut node = Local(broken.agent);
     assert_eq!(ctl.step(s, resume.id, &needs(), &mut node)?, Outcome::Ready);
+    assert_eq!(route(lease), Err(Code::StaleFence));
+    assert!(route(current)?.revision.get() > prior_route.revision.get());
     assert_eq!(
         pool.transaction(s, |r| r.operation(resume.id))?.state,
         State::Succeeded

@@ -53,6 +53,7 @@ id!(VolumeId, "vol_");
 id!(NodeId, "nod_");
 id!(OperationId, "op_");
 id!(RequestId, "req_");
+id!(RouteTokenId, "rtk_");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

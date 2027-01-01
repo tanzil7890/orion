@@ -100,3 +100,14 @@ to verify the example envelope. The [Linux development broker](docs/adr/0016-one
 integrates these objects with one-use same-host recovery. Run
 `just benchmark-snapshot` to time verified artifact loading and decryption
 on synthetic data. The Mac command still uses in-memory rewind.
+
+## Regional edge development
+
+Run `just test-edge` for signed routes, bounded streaming, reconnect and
+the [Python](sdk/python/README.md) and [TypeScript](sdk/typescript/README.md)
+preview clients. Use Python 3.11+ and Node 22.17+ for the client tests.
+Run `just test-postgres` for issuance and `just benchmark-edge` for
+offline verification and cached dispatch costs. The
+[private Linux edge](docs/architecture/data-plane-routing.md) forwards
+to a managed Flash VM in the isolated CI job. This path has no public
+endpoint. See [how to drain and reconnect](docs/operations/edge-drain.md).

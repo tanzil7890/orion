@@ -518,5 +518,5 @@ if __name__ == "__main__":
         for name in ("issuer","vault"):
             (CONFIG / name).unlink(missing_ok=True)
         (CONFIG / "identity").unlink(missing_ok=True)
-    wait(lambda: all(not (Path("/sys/fs/cgroup/system.slice") / unit).exists() for unit in (A, B, API, BROKER)))
+    wait(lambda: all(not (Path("/sys/fs/cgroup/system.slice") / unit).exists() for unit in (A, B, API, BROKER, "orion-edge.service")))
     print("PASS Flash control and all worker cgroups removed")
