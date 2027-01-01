@@ -10,9 +10,18 @@ workspace = true
 [features]
 default = []
 development = []
+routing = ["dep:orion-domain", "dep:orion-placement", "dep:hex", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 orion-artifacts.workspace = true
 orion-errors.workspace = true
+orion-domain = { workspace = true, optional = true }
+orion-placement = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 ring.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

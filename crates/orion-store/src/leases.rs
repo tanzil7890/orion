@@ -15,6 +15,8 @@ use uuid::Uuid;
 pub use orion_placement::Lease;
 mod activation;
 mod checkpoint;
+mod route;
+pub use route::RouteWindow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reservation {

@@ -14,7 +14,7 @@ mod placement;
 mod pool;
 mod repository;
 
-pub use leases::{Lease, Reservation};
+pub use leases::{Lease, Reservation, RouteWindow};
 pub use migration::{LATEST, migrate, provision};
 pub use models::Sandbox;
 pub use operations::{Entry, Reason};

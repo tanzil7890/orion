@@ -658,15 +658,18 @@ name = "orion-control"
 version = "0.1.0-dev"
 dependencies = [
  "axum",
+ "hex",
  "hyper",
  "hyper-util",
  "orion-api-types",
  "orion-application",
+ "orion-crypto",
  "orion-domain",
  "orion-errors",
  "orion-eventing",
  "orion-node",
  "orion-placement",
+ "orion-policy",
  "orion-protocol",
  "orion-runtime-api",
  "orion-runtime-fake",
@@ -686,9 +689,15 @@ dependencies = [
 name = "orion-crypto"
 version = "0.1.0-dev"
 dependencies = [
+ "hex",
  "orion-artifacts",
+ "orion-domain",
  "orion-errors",
+ "orion-placement",
  "ring",
+ "serde",
+ "serde_json",
+ "uuid",
  "zeroize",
 ]
 

@@ -10,3 +10,47 @@ message RouteBinding {
   bytes policy_digest = 4;
   bytes command_signature = 5;
 }
+
+// The assignment shared by an execution grant and a directory update.
+// The node verifies every field of the lease against its live writer.
+message RouteAssignment {
+  ResourceKey key = 1;
+  string lease_id = 2;
+  string operation_id = 3;
+  string node_id = 4;
+  uint32 cpu_millis = 5;
+  uint32 memory_mib = 6;
+  uint32 disk_mib = 7;
+  uint32 slots = 8;
+  string region = 9;
+  bytes policy_digest = 10;
+  uint64 revision = 11;
+}
+
+// Decoded claims for an authenticated execution grant. All absolute
+// timestamps are Unix milliseconds. The only supported action is exec.
+message RouteTokenClaims {
+  string iss = 1;
+  string aud = 2;
+  string subject = 3;
+  string jti = 4;
+  repeated string allowed_actions = 5;
+  RouteAssignment binding = 6;
+  uint64 issued_ms = 7;
+  uint64 expires_ms = 8;
+}
+
+// Internal directory messages cannot be used as execution grants.
+message RouteDirectoryUpdate {
+  RouteAssignment binding = 1;
+  bool revoked = 2;
+  uint64 issued_ms = 3;
+  uint64 expires_ms = 4;
+}
+
+// Verify the original signed bytes before decoding either kind of message.
+// The versioned signing domain and key ID are included in the payload.
+message SignedRouteEnvelope {
+  bytes signature = 1;
+  bytes payload = 2;
+}
