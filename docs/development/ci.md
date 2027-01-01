@@ -17,7 +17,7 @@ CI also runs `just test-runner` on an unprivileged Linux runner and
 introduction has no previous schema on main. Later comparisons use the base
 commit. A deliberate deletion and a stale generated fixture must be rejected.
 The handbook progress checker compares the work list and handoff sections
-across the two filenames, including Milestone 6.
+across the two filenames, through Milestone 7.
 
 The Linux repository job runs `just test-postgres` separately. This uses
 the Ubuntu 24.04 PostgreSQL 16 binaries and creates a private cluster for
@@ -106,10 +106,23 @@ cleanup. See [the capability guide](../security/capability-model.md).
 Pull requests run repository checks and API comparison. Keep privileged
 tests on newly provisioned, trusted GitHub-hosted VMs.
 
+The repository job runs `just test-edge` and `just benchmark-edge`.
+They cover offline signatures, a counted worker fixture, both clients
+and release timing to a no-op backend. The production check rejects
+`dev-edge` in release builds and checks the edge dependency graph.
+The [private Linux exercise](../../tests/conformance/runtime/flash/recovery.py)
+uses the controller's signed grant and a separate UID for each client,
+edge and managed node. Require real KVM output with PostgreSQL stopped
+and the controller gone. Check zero misses after a push, a drain retry
+hint, exactly one cold lookup after restart, pooled connection reuse,
+contiguous output, identical guest identity and counter, and rejection
+after hibernate and stop. Inspect `ORION_EDGE_METRICS` for aggregate
+timings. Preserve the separate 21,000-cycle lifecycle thresholds.
+
 ## Apple Silicon development checks
 
 The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
-and the named Milestone 4.1, 5 and 6 work branches. Its Linux job audits both target graphs
+and the named Milestone 4.1, 5, 6 and 7 work branches. Its Linux job audits both target graphs
 and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without

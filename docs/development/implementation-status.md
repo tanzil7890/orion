@@ -249,17 +249,22 @@ Production serving, fleet failover, cross-host storage, recovery after
 loss of trusted disk state and automatic quarantine repair are unqualified.
 Keep the HTTP model separate from the managed VM path.
 
-### Next work package
+## Milestone 7 handoff
 
-**Milestone 7, package 28 — regional edge and short-lived route tokens.**
-Start with the route contract and ADR 0019, then `services/orion-edge`,
-`crates/orion-crypto/src/route_token.rs` and `api/proto/orion/v1/routing.proto`.
-Use the controller's current assignment, verified node identity,
-generation, fence and expiry. Test stale tokens after hibernate or resume,
-revocation bounds, tenant separation, route misses and execution during
-a control outage. Keep streaming and reconnect in package 29.
+**Private regional routing is in verification.** The starting point is
+[the Milestone 6 merge](https://github.com/tanzil7890/orion/commit/1d08d39eea576480640a1fa3923191d9b8b845cd).
+The [routing guide](../architecture/data-plane-routing.md) and
+[ADR 0019](../adr/0019-short-lived-route-tokens.md) describe the same-host
+Linux scope. The HTTP model, Apple VM launcher and Linux lifecycle
+benchmarks remain separate.
 
-Follow [database recovery](../operations/database-failover.md). Run
-`just test-postgres`, `just test-mac`, `just test-snapshot`, `just security`,
-`just release-check` on a clean checkout and both isolated Linux jobs.
-Preserve the [database-controlled KVM gate](ci.md#work-branch-checks) and the 21,000-cycle regression suite.
+- [x] Portable checks cover signed exec-only routes, expiry and key
+  rotation, scoped PostgreSQL admission, bounded replay, disconnects,
+  flow control, caller limits and both preview clients. Use
+  `just test-edge`, `just test-postgres` and `just benchmark-edge`.
+- [ ] Verify a real KVM call during a database outage, pooled connections,
+  ordered output across edge replacement and revocation after withdrawal.
+
+Production serving, remote transport, general-purpose shells and
+durable stream replay remain unqualified. Review the
+[drain runbook](../operations/edge-drain.md) before changing edge policy.
