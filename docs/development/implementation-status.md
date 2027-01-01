@@ -251,7 +251,8 @@ Keep the HTTP model separate from the managed VM path.
 
 ## Milestone 7 handoff
 
-**Private regional routing is in verification.** The starting point is
+**Milestone 7 is complete for private same-host Linux Flash v2 development.**
+The starting point is
 [the Milestone 6 merge](https://github.com/tanzil7890/orion/commit/1d08d39eea576480640a1fa3923191d9b8b845cd).
 The [routing guide](../architecture/data-plane-routing.md) and
 [ADR 0019](../adr/0019-short-lived-route-tokens.md) describe the same-host
@@ -262,9 +263,43 @@ benchmarks remain separate.
   rotation, scoped PostgreSQL admission, bounded replay, disconnects,
   flow control, caller limits and both preview clients. Use
   `just test-edge`, `just test-postgres` and `just benchmark-edge`.
-- [ ] Verify a real KVM call during a database outage, pooled connections,
-  ordered output across edge replacement and revocation after withdrawal.
+- [x] At [cd71fc9](https://github.com/tanzil7890/orion/commit/cd71fc9e447965f9648780e61e1661c51de32920)
+  package 28 passed the [Linux repository checks](https://github.com/tanzil7890/orion/actions/runs/53063597784/job/164314221728).
+  The physical M3 also passed the signed Flash VM run, 76 live store,
+  19 reconciliation, two HTTP and 53 snapshot tests. The
+  [offline benchmarks](../benchmarks/edge-dispatch.md) exclude guest work.
+  Regression tests cover clock rollback, reordered quota updates,
+  revocation during worker inspection and drain during a directory miss.
+- [x] Package 29 passed the [Linux KVM exercise](https://github.com/tanzil7890/orion/actions/runs/53063597764/job/164314221896).
+  With PostgreSQL stopped and the controller gone, the Python preview
+  verified counter, stdin, stdout, stderr, exit and pending cancellation.
+  A 16-byte window split the guest identity. After drain and process
+  replacement the client received sequences 3 and 4 without repeating
+  the call. The new edge fetched one signed route and reused the same
+  connection. The VM retained its identity and counter. Withdrawal
+  blocked new grants and both previous credentials were refused.
+  The separate [isolation job](https://github.com/tanzil7890/orion/actions/runs/53063597764/job/164314222236)
+  and all 21,000 lifecycle checks passed. The TypeScript preview is
+  covered by the portable socket contract. The live KVM exercise uses Python.
 
 Production serving, remote transport, general-purpose shells and
 durable stream replay remain unqualified. Review the
 [drain runbook](../operations/edge-drain.md) before changing edge policy.
+
+### Next work package
+
+**Milestone 8, package 30 — image and template manifests and builder seed.**
+Read the handbook's Milestone 8 and section 37, the
+[snapshot format](../architecture/snapshot-format-v1.md) and
+[capability model](../security/capability-model.md). Start with ADRs
+0020 and 0021, the image and template schemas under `api/proto/orion/v1`,
+`crates/orion-image` and `services/orion-builder`. Resolve mutable inputs
+to immutable digests. Test malicious paths, decompression limits, pinned
+revisions, signature policy and template compatibility. Keep untrusted
+builds off the controller and node. No production admission before
+isolated building and verification.
+
+Run `just test-edge`, `just benchmark-edge`, `just test-postgres`,
+`just test-mac`, `just test-snapshot`, `just security` and
+`just release-check` on a clean checkout. Preserve both
+[Linux hardware jobs](ci.md#work-branch-checks) and API compatibility.
