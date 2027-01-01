@@ -7,7 +7,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = []
+streams = ["dep:orion-domain", "dep:subtle"]
+
 [dependencies]
+orion-domain = { workspace = true, optional = true }
+subtle = { workspace = true, optional = true }
 orion-errors.workspace = true
 orion-policy.workspace = true
 serde.workspace = true
