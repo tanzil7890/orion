@@ -82,6 +82,7 @@ class Durable(http.Lifecycle):
                 FOR EACH ROW EXECUTE FUNCTION public.test_phase();
         """)
         path, tag = http.BOXES, None
+        interrupted = set()
         for suffix, method, phases in [
             ("", "POST", [(2, "pending"), (3, "placing"), (4, "starting"), (0, "ready")]),
             (":hibernate", "POST", [(6, "ready"), (7, "hibernating"), (0, "hibernated")]),
@@ -96,6 +97,9 @@ class Durable(http.Lifecycle):
             for i, (gate, phase) in enumerate(phases):
                 if i:
                     self.crash()
+                    interrupted.update(self.sql(
+                        "SELECT token FROM orion.outbox WHERE token IS NOT NULL"
+                    ).splitlines())
                     self.sql(f"UPDATE public.gate SET phase={gate}")
                     self.launch()
                 if gate:
@@ -114,9 +118,22 @@ class Durable(http.Lifecycle):
             self.assertEqual(self.sql("SELECT count(*) FROM orion.operation_events "
                                       f"WHERE reason='{reason}'"), "4")
         for _ in range(100):
-            if self.sql("SELECT count(*) FROM orion.outbox WHERE delivered_at IS NULL") == "0":
+            pending = self.sql(
+                "SELECT coalesce(token::text, '-'), "
+                "greatest(0, extract(epoch FROM lease_until - clock_timestamp())) "
+                "FROM orion.outbox WHERE delivered_at IS NULL"
+            )
+            if not pending:
                 break
-            time.sleep(0.02)
+            # A crash between claim and acknowledgement leaves a real 30s
+            # lease. Wait only if every remaining event belongs to a dead
+            # dispatcher. Never extend or supersede a claim in the fixture.
+            claims = [row.split("|") for row in pending.splitlines()]
+            if all(token in interrupted and 0 < float(left) <= 30 for token, left in claims):
+                time.sleep(max(float(left) for _, left in claims))
+                interrupted.clear()
+            else:
+                time.sleep(0.02)
         else:
             self.fail("undelivered outbox entries after recovery")
         self.assertEqual(self.sql("SELECT (SELECT count(*) FROM orion.outbox)="
