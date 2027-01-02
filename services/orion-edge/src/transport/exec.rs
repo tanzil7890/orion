@@ -2,6 +2,7 @@
 //! directory records, read aggregate metrics or drain a replica.
 use super::*;
 use crate::{Verifier, proxy::Gateway};
+use serde::Deserialize;
 use serde_json::json;
 
 #[derive(Deserialize)]
@@ -12,7 +13,7 @@ enum Admin {
     Stats {},
 }
 
-fn serve_client(stream: UnixStream, edge: &Gateway<Pool>) -> io::Result<()> {
+fn serve_client(stream: UnixStream, edge: &Gateway<impl Backend>) -> io::Result<()> {
     let mut channel = Channel::new(stream, Instant::now() + Duration::from_secs(4));
     let result = read_frame(&mut channel)
         .map_err(|_| Code::InvalidArgument)
@@ -31,7 +32,7 @@ fn serve_client(stream: UnixStream, edge: &Gateway<Pool>) -> io::Result<()> {
     write_frame(channel, &reply)
 }
 
-fn serve_admin(stream: UnixStream, edge: &Gateway<Pool>) -> io::Result<()> {
+fn serve_admin(stream: UnixStream, edge: &Gateway<impl Backend>) -> io::Result<()> {
     let mut channel = Channel::new(stream, Instant::now() + Duration::from_secs(2));
     // Multiple ordered updates per authenticated stream. Acknowledge each
     // only after it becomes visible. A broken stream never refreshes a TTL.
@@ -50,18 +51,34 @@ fn serve_admin(stream: UnixStream, edge: &Gateway<Pool>) -> io::Result<()> {
 
 #[cfg(feature = "dev-edge")]
 pub fn serve() -> io::Result<()> {
-    if rustix::process::geteuid().as_raw() != EDGE
-        || std::env::args().nth(1).as_deref() != Some("qualify")
-    {
+    if rustix::process::geteuid().as_raw() != EDGE {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let (node, key): (NodeId, [u8; 32]) =
         serde_json::from_slice(&fs::read("/run/orion-flash-config/edge.json")?)?;
     let keys = Verifier::new(1, key).map_err(|_| io::ErrorKind::InvalidData)?;
-    let pool = Pool {
-        node,
-        channels: Default::default(),
-    };
+    let mut args = std::env::args().skip(1);
+    match (args.next().as_deref(), args.next(), args.next()) {
+        (Some("qualify"), None, None) => listen(
+            keys,
+            Pool {
+                node,
+                channels: Default::default(),
+            },
+        ),
+        #[cfg(feature = "dev-remote")]
+        (Some("qualify-remote"), Some(peer), None) => {
+            use crate::remote::{Identity, Remote};
+            let peer = peer.parse().map_err(|_| io::ErrorKind::InvalidInput)?;
+            let identity =
+                Identity::load(std::path::Path::new("/run/orion-flash-config/tls/edge"))?;
+            listen(keys, Remote::new(node, peer, identity)?)
+        }
+        _ => Err(io::ErrorKind::InvalidInput.into()),
+    }
+}
+
+fn listen(keys: Verifier, pool: impl Backend + Send + Sync + 'static) -> io::Result<()> {
     let edge =
         Arc::new(Gateway::new(keys, "local".into(), pool).map_err(|_| io::ErrorKind::InvalidData)?);
     let admin = listener("/run/orion-edge-admin/control.sock")?;

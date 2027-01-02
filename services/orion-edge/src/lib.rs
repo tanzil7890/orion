@@ -5,6 +5,11 @@ mod limits;
 pub mod metrics;
 pub mod node;
 pub mod proxy;
+#[cfg(feature = "dev-remote")]
+pub mod remote;
+#[cfg(all(feature = "dev-edge", any(target_os = "linux", feature = "dev-remote")))]
+#[path = "remote/wire.rs"]
+mod wire;
 #[cfg(all(feature = "dev-edge", not(debug_assertions)))]
 compile_error!("Edge qualification is unavailable in production builds");
 #[cfg(all(target_os = "linux", feature = "dev-edge"))]

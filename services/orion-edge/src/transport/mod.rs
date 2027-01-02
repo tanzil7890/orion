@@ -1,6 +1,7 @@
 //! The private, same-host Linux profile pins both peer UIDs and paths.
 //! A client cannot choose a network address or send a directory message.
 pub mod exec;
+use crate::wire::{Hop, PRINCIPAL, Reply};
 use crate::{
     Batch, Binding, Request,
     metrics::Metrics,
@@ -14,7 +15,6 @@ use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with,
     sockopt::socket_peercred,
 };
-use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     os::unix::{
@@ -30,7 +30,6 @@ const SOCKET: &str = "/run/orion-route/node.sock";
 const EDGE: u32 = 60976;
 const NODE: u32 = orion_protocol::flash::NODE_UID;
 const CLIENT: u32 = 60977;
-const PRINCIPAL: &str = "uid-60977";
 const CONTROLLER: u32 = 60974;
 const CONNECTIONS: usize = 4;
 
@@ -59,18 +58,6 @@ fn accept(listener: &UnixListener, uid: u32, mut handle: impl FnMut(UnixStream) 
             Err(_) => thread::sleep(Duration::from_millis(50)),
         }
     }
-}
-
-#[derive(Serialize, Deserialize)]
-enum Hop {
-    Lookup(Binding),
-    Exec(Request),
-}
-
-#[derive(Serialize, Deserialize)]
-enum Reply {
-    Record(Result<String>),
-    Frames(Result<Batch>),
 }
 
 pub fn serve_node<W: Worker + Send + Sync + 'static>(node: Arc<Node<W>>) -> io::Result<()> {
