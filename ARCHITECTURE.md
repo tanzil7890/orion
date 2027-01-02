@@ -1,6 +1,6 @@
 # Orion architecture
 
-The only HTTP process is a development build of `orion-control`. Its release
+The lifecycle HTTP process is a development build of `orion-control`. Its release
 build reports a version and cannot start a server. There is no public service.
 
 1. The loopback listener bounds connection count, lifetime, headers and body.
@@ -22,10 +22,13 @@ build reports a version and cannot start a server. There is no public service.
 | Orion Explore | Disabled pending full Linux isolation tests |
 
 The [Apple Silicon developer command](docs/compatibility/flash-apple.md)
-runs outside the HTTP process. One ad hoc signed ARM64 worker owns the
+runs outside the control process. One ad hoc signed ARM64 worker owns the
 hardware VM, an embedded guest and process-local snapshots. Wasm runs in
 the guest. The worker has no service credentials, broker or persistence
-interface. The Mac HTTP command uses the development model.
+interface. The [Apple HTTP launcher](docs/adr/0033-private-apple-http.md)
+accepts authenticated loopback calls for one project. It starts a new
+worker for each trusted module. The separate `just dev-mac` lifecycle
+service continues to use the development model.
 
 See the [decisions](docs/adr/), [API](docs/development/local-api.md)
 and [status](docs/development/implementation-status.md).
@@ -86,5 +89,12 @@ can obtain a new grant window from PostgreSQL. The node rechecks the
 current lease and policy even for a replay. It owns the ordered stream
 state so a replacement edge needs only a signed route and the client's
 private cursor. [ADR 0019](docs/adr/0019-short-lived-route-tokens.md)
-defines the trust boundary. This debug-only Linux profile is separate
-from the modeled HTTP service and Apple Silicon launcher.
+defines the Unix trust boundary.
+
+The private network profile separates [client ingress](docs/adr/0036-private-edge-ingress.md)
+and [node forwarding](docs/adr/0035-private-routing-transport.md) with
+independent, pinned mutual TLS identities. Both paths reuse the same
+gateway and node. The node can [journal completed output](docs/adr/0034-terminal-stream-recovery.md)
+to its own encrypted store. Recovering a cursor grants no permission to
+start or relocate a worker. Administrative commands remain local. All
+three extra capabilities require explicit development configuration.

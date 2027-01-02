@@ -109,7 +109,10 @@ tests on newly provisioned, trusted GitHub-hosted VMs.
 The repository job runs `just test-edge` and `just benchmark-edge`.
 They cover offline signatures, a counted worker fixture, both clients
 and release timing to a no-op backend. The production check rejects
-`dev-edge` in release builds and checks the edge dependency graph.
+`dev-edge`, `dev-remote` and `dev-replay` in release builds, checks the
+edge dependency graph and runs both release binaries to verify refusal.
+The portable tests generate ephemeral test CAs using OpenSSL. Rust tests
+exercise both TLS channels. The Python client requires TLS 1.3 and ALPN.
 The [private Linux exercise](../../tests/conformance/runtime/flash/recovery.py)
 uses the controller's signed grant and a separate UID for each client,
 edge and managed node. Require real KVM output with PostgreSQL stopped
@@ -119,6 +122,27 @@ contiguous output, identical guest identity and counter, and rejection
 after hibernate and stop. Inspect `ORION_EDGE_METRICS` for aggregate
 timings. Preserve the separate 21,000-cycle lifecycle thresholds.
 
+### Private network and replay
+
+The [second-kernel harness](../../tests/integration/edge-node/private_hosts.py)
+uses the Ubuntu runner's current kernel and matching VirtIO modules,
+QEMU with KVM required, SeaBIOS, BusyBox, cpio and zstd. Only install
+these in the disposable Linux workflow. The unprivileged VMM has no host
+disk, shared mounts or external network. The test checks a distinct boot
+ID. It runs a second edge on a point-to-point tap without a default route.
+The client and node occupy the other end of the private link. This is one
+physical test environment with two kernels. No physical fleet test is implied.
+
+Require a protected journal, discard the quiescent node stream table and
+reload it under the same key. Switch from a Unix edge to the remote edge
+with a cursor at sequence 2. Require frames 3 and 4 and two fresh reads
+under the live grant while PostgreSQL is stopped. The dispatch counters
+must show no additional invocation for replay. The test also requires
+orderly guest shutdown and cleanup. On a boot failure check the last
+reported boot stage, matching modules, KVM and tap availability. On an
+authentication failure check the separate trust pairs and clocks. Never
+log credentials, cursors or guest output to diagnose a failed run.
+
 ## Apple Silicon development checks
 
 The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
@@ -127,8 +151,9 @@ and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without
 it, the job requires the signed binary to refuse execution with exit 3.
-On hardware it also checks the public Wasm launcher and runs a three-VM
-benchmark smoke test. `just check` includes the portable setup, parser,
+The portable HTTP refusal tests always run. On hardware the job also
+checks the Wasm launcher, authenticates native loopback HTTP calls and
+runs a three-VM benchmark smoke test. `just check` includes the portable setup, parser,
 deadline and cross-target dependency tests. A hosted refusal alone cannot
 demonstrate a guest boot. Keep the [physical evidence](../benchmarks/flash-apple.md)
 separate and repeat [the Mac instructions](../compatibility/flash-apple.md)
