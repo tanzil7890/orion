@@ -2,7 +2,7 @@ name: Orion Apple Silicon
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge, work/orion-m7-private-routing]
+    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge, work/orion-m7-private-routing, work/orion-m8-images]
 permissions:
   contents: read
 jobs:

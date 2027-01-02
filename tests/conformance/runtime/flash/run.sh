@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Disposable hosted runner only. The embedded guest has no input from CI.
+# Disposable hosted runner only. The template test accepts only a byte-for-byte
+# copy of the isolated, tenant-empty snapshot produced on this worker.
 set -euo pipefail
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "$(id -u)" != 0
@@ -12,6 +13,10 @@ qualify() {
   if [[ "$unit" == orion-flash-bench.service ]]; then
     runtime=480s
     args=(benchmark)
+  elif [[ "$unit" == orion-flash-warm.service ]]; then
+    args=(warm)
+  elif [[ "$unit" == orion-flash-admitted.service || "$unit" == orion-flash-altered.service ]]; then
+    args=(admitted)
   fi
   shift
   sudo -n systemd-run --unit="$unit" --service-type=exec --quiet --collect --wait --pipe \
@@ -27,6 +32,44 @@ qualify() {
     -p LimitNOFILE=128 -p KillMode=control-group -p "RuntimeMaxSec=$runtime" -p TimeoutStopSec=2s \
     "$@" /probe "${args[@]}"
 }
+
+if [[ "${1:-}" == --warm || "${1:-}" == --admitted ]]; then
+  # The qualification root must still be the original one without worker,
+  # API or broker sockets. The signer and admission agent stay outside it.
+  test "$#" = 1
+  test ! -e "$root/control"
+  test ! -e /run/orion-flash-config
+  cmp "$probe" "$root/probe"
+  reference=/run/orion-warm-reference
+  allow=(-p SupplementaryGroups=kvm -p BindPaths=/dev/kvm -p 'DeviceAllow=/dev/kvm rw')
+  validate=(-p "BindReadOnlyPaths=$reference/image:/warm.reference")
+  if [[ "$1" == --warm ]]; then
+    umask 077
+    staged=$(mktemp target/flash/warm.XXXXXXXX)
+    trap 'rm -f "$staged"' EXIT
+    qualify orion-flash-warm.service "${allow[@]}" </dev/null >"$staged"
+    test -s "$staged"
+    test "$(stat -c %s "$staged")" -le $((48*1024*1024))
+    sudo -n mkdir -m 0700 "$reference"
+    sudo -n install -m 0440 -o root -g nogroup "$staged" "$reference/image"
+    # A malformed input must fail before reaching the snapshot loader.
+    status=0
+    refusal=$(printf 'altered' | qualify orion-flash-altered.service "${allow[@]}" "${validate[@]}" 2>&1) || status=$?
+    test "$status" = 1
+    [[ "$refusal" == *"Template qualification refused Forbidden"* ]]
+    ln "$staged" target/flash/warm.snapshot
+    digest=$(sudo -n sha256sum "$reference/image" | cut -d' ' -f1)
+    echo "PASS Flash template pre-capture memory scan, clean clones, new identities and altered input refusal SHA-256 $digest"
+  else
+    # The caller pipes only the node's admitted bytes. The service checks the
+    # entire bounded input against the independent root-owned local reference.
+    qualify orion-flash-admitted.service "${allow[@]}" "${validate[@]}"
+    sudo -n rm "$reference/image"
+    sudo -n rmdir "$reference"
+    echo "PASS admitted Flash warm template loaded into independent KVM guests"
+  fi
+  exit 0
+fi
 
 if [[ "${1:-}" != --measure ]]; then
   sudo -n mkdir -m 0755 "$root"

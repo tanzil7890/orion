@@ -33,11 +33,14 @@ impl Flash {
         }
         let mut guest = super::build(builder).map_err(|_| Code::Unavailable)?;
         let template = guest.snapshot().map_err(|_| Code::IncompatibleTemplate)?;
-        Ok(Self {
+        Ok(Self::from_template(template))
+    }
+    pub(super) fn from_template(template: Arc<Snapshot>) -> Self {
+        Self {
             template,
             copies: HashMap::new(),
             cancelled: None,
-        })
+        }
     }
     fn validate(&self, c: Context) -> Result<()> {
         c.check(0)?;
