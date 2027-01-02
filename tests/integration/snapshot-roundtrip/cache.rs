@@ -77,6 +77,9 @@ impl Store for Origin {
             MediaType::Manifest => self.manifest.clone(),
             MediaType::Memory => vec![1; 60],
             MediaType::Filesystem => self.filesystem.clone(),
+            MediaType::Component | MediaType::WarmTemplate => {
+                return Err(Code::IncompatibleTemplate);
+            }
         }))
     }
     fn put(&self, _: &Descriptor, _: &mut dyn Read) -> Result<Self::Reader> {

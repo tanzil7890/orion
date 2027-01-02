@@ -1,0 +1,39 @@
+[package]
+name = "orion-image"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+dev-builder = ["dep:flate2", "dep:tar", "dep:rustix"]
+dev-issuer = []
+test-fixtures = ["dev-issuer"]
+
+[dependencies]
+orion-artifacts.workspace = true
+orion-domain.workspace = true
+orion-errors.workspace = true
+hex.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustix = { workspace = true, optional = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[test]]
+name = "malicious-image"
+path = "../../tests/security/malicious-image/oci.rs"
+required-features = ["dev-builder"]
+
+[[test]]
+name = "templates"
+path = "../../tests/compatibility/templates/manifest.rs"
+required-features = ["test-fixtures"]
