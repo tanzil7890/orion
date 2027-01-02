@@ -76,6 +76,9 @@ def cluster(catalog=False):
         server = sp.Popen([bindir / "postgres", "-D", data, "-h", "", "-k", socket,
                            "-p", "5432", "-c", "unix_socket_permissions=0700",
                            "-c", f"hba_file={hba}", "-c", f"ident_file={ident}",
+                           # Repeated CREATE DATABASE copies many pages. Compress
+                           # WAL and checkpoint sooner without weakening durability.
+                           "-c", "wal_compression=on", "-c", "max_wal_size=256MB",
                            "-c", "log_min_messages=fatal", "-c", "log_min_error_statement=panic"],
                           env=pg_env, start_new_session=True)
         try:
@@ -96,7 +99,8 @@ def cluster(catalog=False):
             if server.poll() is None:
                 server.send_signal(signal.SIGINT)  # PostgreSQL fast shutdown.
                 try:
-                    server.wait(timeout=30)
+                    if server.wait(timeout=30) != 0:
+                        raise SystemExit("Private PostgreSQL server did not shut down cleanly")
                 except sp.TimeoutExpired:
                     server.kill()
                     server.wait()

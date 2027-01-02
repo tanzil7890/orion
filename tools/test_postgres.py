@@ -31,6 +31,7 @@ class Launcher(unittest.TestCase):
         user.return_value.pw_name = "tester"
         server = popen.return_value
         server.poll.return_value = None
+        server.wait.return_value = 0
         run.return_value.returncode = 0
         with patch.dict(os.environ, PGHOST="external", PGDATA="/existing", DATABASE_URL="external"):
             with self.assertRaisesRegex(SystemExit, "143"):
@@ -47,9 +48,43 @@ class Launcher(unittest.TestCase):
         args = popen.call_args.args[0]
         self.assertEqual(args[args.index("-h") + 1], "")
         self.assertEqual(args[args.index("-k") + 1], str(socket))
+        self.assertIn("wal_compression=on", args)
+        self.assertIn("max_wal_size=256MB", args)
+        self.assertFalse({"fsync=off", "synchronous_commit=off", "full_page_writes=off"}.intersection(args))
         server.send_signal.assert_called_once_with(signal.SIGINT)
         server.wait.assert_called_once()
         self.assertFalse(socket.exists())
+
+    @patch.object(postgres.os, "geteuid", return_value=501)
+    @patch.object(postgres.pwd, "getpwuid")
+    @patch.object(postgres, "binaries", return_value=Path("/bin"))
+    @patch.object(postgres.sp, "Popen")
+    @patch.object(postgres.sp, "run")
+    def test_failed_shutdown_cannot_pass_a_successful_suite(self, run, popen, _bins, user, _uid):
+        user.return_value.pw_name = "tester"
+        server = popen.return_value
+        server.poll.return_value = None
+        server.wait.return_value = 1
+        run.return_value.returncode = 0
+        with self.assertRaisesRegex(SystemExit, "shut down cleanly"):
+            with postgres.cluster() as env:
+                socket = Path(env["ORION_TEST_PG_SOCKET"])
+        self.assertFalse(socket.exists())
+        server.send_signal.assert_called_once_with(signal.SIGINT)
+
+    @patch.object(postgres.signal, "signal")
+    @patch.object(postgres, "cluster")
+    def test_catalog_requires_the_disposable_linux_job(self, cluster, _signal):
+        for platform, runner, repo in [
+            ("darwin", "github-hosted", "tanzil7890/orion"),
+            ("linux", "self-hosted", "tanzil7890/orion"),
+            ("linux", "github-hosted", "elsewhere/orion"),
+        ]:
+            with patch.object(postgres.sys, "platform", platform), patch.dict(
+                os.environ, RUNNER_ENVIRONMENT=runner, GITHUB_REPOSITORY=repo
+            ), self.assertRaisesRegex(SystemExit, "disposable Linux"):
+                postgres.main(catalog=True)
+        cluster.assert_not_called()
 
     @patch.object(postgres.signal, "signal")
     @patch.object(postgres, "cluster")
