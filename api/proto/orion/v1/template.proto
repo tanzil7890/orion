@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package orion.v1;
+
+import "orion/v1/image.proto";
+
+enum TemplateState {
+  TEMPLATE_STATE_UNSPECIFIED = 0;
+  TEMPLATE_STATE_DRAFT = 1;
+  TEMPLATE_STATE_TESTING = 2;
+  TEMPLATE_STATE_PUBLISHED = 3;
+  TEMPLATE_STATE_DEPRECATED = 4;
+  TEMPLATE_STATE_REVOKED = 5;
+}
+
+// Reference fields are projections. Authenticate the canonical JSON
+// envelope, never a re-encoded protobuf or a user-supplied lookup key.
+message TemplateRevision {
+  string organization_id = 1;
+  string project_id = 2;
+  string name = 3;
+  uint64 sequence = 4;
+  string revision_digest = 5;
+  ComponentImage image = 6;
+  string warm_snapshot_digest = 7;
+  bytes canonical_envelope = 8;
+}
+
+// This mutable status does not change the signed revision.
+message TemplatePublication {
+  string revision_digest = 1;
+  TemplateState state = 2;
+  uint64 resource_version = 3;
+}

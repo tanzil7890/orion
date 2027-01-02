@@ -59,6 +59,8 @@ pub enum MediaType {
     Memory,
     Filesystem,
     Manifest,
+    Component,
+    WarmTemplate,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
@@ -94,6 +96,9 @@ impl Descriptor {
     pub fn new(digest: Digest, size: u64, media_type: MediaType) -> Result<Self> {
         let encryption = match media_type {
             MediaType::Manifest if (1..=MAX_MANIFEST).contains(&size) => Encryption::None,
+            MediaType::Component | MediaType::WarmTemplate if (1..=MAX_BLOB).contains(&size) => {
+                Encryption::None
+            }
             MediaType::Memory | MediaType::Filesystem
                 if size > CHUNK_OVERHEAD && size <= MAX_BLOB =>
             {

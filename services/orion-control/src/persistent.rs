@@ -47,18 +47,23 @@ pub fn database(env: &mut BTreeMap<String, String>) -> std::result::Result<Confi
 type Job = Box<dyn FnOnce(Option<&Pool>) -> Result<()> + Send>;
 pub struct Worker(mpsc::SyncSender<Job>);
 
-fn connect(db: &Config) -> Result<Pool> {
-    Pool::new(vec![db.connect(NoTls).map_err(|_| Code::Unavailable)?])
+fn connect(db: &Config, publish: bool) -> Result<Pool> {
+    let clients = vec![db.connect(NoTls).map_err(|_| Code::Unavailable)?];
+    if publish {
+        Pool::publisher(clients)
+    } else {
+        Pool::new(clients)
+    }
 }
 
 impl Worker {
-    pub async fn open(db: Config, scope: Scope) -> Result<Self> {
+    pub async fn open(db: Config, scope: Scope, publish: bool) -> Result<Self> {
         let (tx, rx) = mpsc::sync_channel::<Job>(64);
         let (ready, started) = oneshot::channel();
         std::thread::Builder::new()
             .name("orion-postgres-model".into())
             .spawn(move || {
-                let mut pool = connect(&db).ok();
+                let mut pool = connect(&db, publish).ok();
                 if ready.send(pool.is_some()).is_err() || pool.is_none() {
                     return;
                 }
@@ -70,7 +75,7 @@ impl Worker {
                         Ok(job) => Some(job),
                     };
                     if pool.is_none() {
-                        pool = connect(&db).ok();
+                        pool = connect(&db, publish).ok();
                     }
                     delay = Duration::from_millis(250);
                     if let Some(job) = job

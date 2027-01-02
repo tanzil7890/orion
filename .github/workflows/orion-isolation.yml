@@ -2,7 +2,7 @@ name: Orion isolated Linux qualification
 on:
   workflow_dispatch:
   push:
-    branches: [work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge, work/orion-m7-private-routing]
+    branches: [work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge, work/orion-m7-private-routing, work/orion-m8-images]
 permissions:
   contents: read
 jobs:
@@ -56,7 +56,7 @@ jobs:
   flash:
     if: github.repository == 'tanzil7890/orion' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -92,15 +92,35 @@ jobs:
           done
       - name: Build the verified guest and host offline
         run: python3 -u tests/conformance/runtime/flash/build.py --build-only
+      - name: Reproduce the Flash guest in an offline isolated build root
+        run: |
+          set -euo pipefail
+          python3 -I tests/integration/image-build/test_hermetic.py
+          bash tests/integration/image-build/hermetic.sh | tee target/flash/hermetic.log
       - name: Check the native loader and shared frame contract
         env:
           ORION_SDK_VERSION: "0.20.0"
         run: |
           export ORION_GUEST="$PWD/target/flash/guest/target/x86_64-unknown-none/release/orion-flash-guest"
           cd target/flash/host
-          cargo +1.95.0 test --frozen --release local::tests
+          cargo +1.95.0 test --frozen --release
       - name: Verify refusal, two stateful calls, rewind and teardown
         run: bash tests/conformance/runtime/flash/run.sh
+      - name: Capture and verify a tenant-empty Flash template in KVM
+        run: |
+          set -euo pipefail
+          bash tests/conformance/runtime/flash/run.sh --warm | tee target/flash/warm.log
+      - name: Verify isolated image ingestion and independently sign the approved bundle
+        run: |
+          set -euo pipefail
+          python3 -I tests/integration/image-build/reports.py
+          cargo build --locked -p orion-builder --features dev-builder --bin orion-builder
+          cargo build --locked -p orion-builder --features dev-publish --bin orion-publish
+          cargo build --locked -p image-inspector
+          cargo build --locked -p orion-node --features dev-template --example admit-template
+          bash deploy/images/builder/qualify.sh
+      - name: Qualify signed publication, pinned KVM activation and revocation
+        run: python3 tools/postgres.py catalog
       - name: Prepare the disposable second Linux kernel for the private edge
         if: runner.environment == 'github-hosted'
         run: |

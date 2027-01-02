@@ -83,7 +83,8 @@ class Lifecycle(unittest.TestCase):
             headers["If-Match"]=etag
         client=HTTPConnection("127.0.0.1",self.port,timeout=5)
         try:
-            client.request(method,path,body=None if body is None else json.dumps(body),headers=headers)
+            payload = body if body is None or isinstance(body, bytes) else json.dumps(body)
+            client.request(method,path,body=payload,headers=headers)
             response=client.getresponse()
             data=json.loads(response.read())
             self.assertEqual(response.status,expect,data)

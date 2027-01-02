@@ -1,4 +1,6 @@
 //! Runs only via the private socket created by tools/postgres.py.
+#[cfg(feature = "dev-model")]
+mod catalog;
 mod delivery;
 mod fixture;
 mod heartbeat;

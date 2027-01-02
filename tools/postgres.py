@@ -18,31 +18,43 @@ CARGO = ["cargo", "test", "--locked", "-p", "orion-store", "--features", "dev-mo
 RECONCILE = ["cargo", "test", "--locked", "-p", "orion-control", "--features", "dev-reconcile",
              "--test", "reconcile", "--", "--ignored", "--test-threads=1"]
 
-HTTP = ["cargo", "test", "--locked", "-p", "orion-control", "--features", "dev-postgres",
+CATALOG = ["cargo", "test", "--locked", "-p", "orion-control", "--features", "dev-postgres",
+           "--test", "catalog_admission", "--", "--ignored", "--nocapture", "--test-threads=1"]
+HTTP = ["cargo", "test", "--locked", "-p", "orion-control", "--features", "test-catalog",
         "--test", "postgres_http", "--", "--ignored", "--test-threads=1"]
 
 
-def binaries():
+def binaries(catalog=False):
     default = ("/opt/homebrew/opt/postgresql@16/bin" if sys.platform == "darwin"
                else "/usr/lib/postgresql/16/bin")
-    directory = Path(os.environ.get("ORION_PG_BINDIR", default))
+    expected = 16
+    if catalog:
+        # On the disposable KVM runner use the installed PostgreSQL version
+        # just as the private recovery suite does. The normal gate stays on 16.
+        expected = next((v for v in (16, 17, 18)
+                         if Path(f"/usr/lib/postgresql/{v}/bin/postgres").is_file()), None)
+        if expected is None:
+            raise SystemExit("PostgreSQL required on the KVM runner")
+        directory = Path(f"/usr/lib/postgresql/{expected}/bin")
+    else:
+        directory = Path(os.environ.get("ORION_PG_BINDIR", default))
     for tool in ("initdb", "pg_isready", "postgres", "psql"):
         path = directory / tool
         if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
             raise SystemExit(f"Missing {path}. Set ORION_PG_BINDIR to an absolute PostgreSQL 16 bin directory")
         version = sp.check_output([path, "--version"], text=True, timeout=5).strip()
-        if "(PostgreSQL) 16." not in version:
-            raise SystemExit(f"Expected PostgreSQL 16 at {path}, found {version}")
+        if f"(PostgreSQL) {expected}." not in version:
+            raise SystemExit(f"Expected PostgreSQL {expected} at {path}, found {version}")
     print(version, directory, flush=True)
     return directory
 
 
 @contextmanager
-def cluster():
+def cluster(catalog=False):
     if os.geteuid() == 0:
         raise SystemExit("Run PostgreSQL tests as an unprivileged user")
     user = pwd.getpwuid(os.geteuid()).pw_name
-    bindir = binaries()
+    bindir = binaries(catalog)
     env = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k != "DATABASE_URL"}
     pg_env = {"PATH": str(bindir) + os.pathsep + os.defpath, "LC_ALL": "C"}
     # Short absolute names fit macOS Unix sockets. The directory is mode 0700.
@@ -64,6 +76,9 @@ def cluster():
         server = sp.Popen([bindir / "postgres", "-D", data, "-h", "", "-k", socket,
                            "-p", "5432", "-c", "unix_socket_permissions=0700",
                            "-c", f"hba_file={hba}", "-c", f"ident_file={ident}",
+                           # Repeated CREATE DATABASE copies many pages. Compress
+                           # WAL and checkpoint sooner without weakening durability.
+                           "-c", "wal_compression=on", "-c", "max_wal_size=256MB",
                            "-c", "log_min_messages=fatal", "-c", "log_min_error_statement=panic"],
                           env=pg_env, start_new_session=True)
         try:
@@ -84,7 +99,8 @@ def cluster():
             if server.poll() is None:
                 server.send_signal(signal.SIGINT)  # PostgreSQL fast shutdown.
                 try:
-                    server.wait(timeout=30)
+                    if server.wait(timeout=30) != 0:
+                        raise SystemExit("Private PostgreSQL server did not shut down cleanly")
                 except sp.TimeoutExpired:
                     server.kill()
                     server.wait()
@@ -100,6 +116,8 @@ def serve(env):
                                          cwd=ROOT, env=env, timeout=30))
     print("Temporary PostgreSQL lifecycle model. No guest execution. "
           "Stopping removes this demo database.", flush=True)
+    if "ORION__CONTROL__CATALOG_KEY" in env:
+        print("Signed metadata catalog enabled. Organization", project["org"], flush=True)
     print("Project", project["project"], flush=True)
     if "ORION__CONTROL__TOKEN" not in env:
         env["ORION__CONTROL__TOKEN"] = secrets.token_hex(32)
@@ -125,9 +143,14 @@ def serve(env):
                 child.wait()
 
 
-def main(demo=False):
+def main(demo=False, catalog=False):
     signal.signal(signal.SIGTERM, terminate)
-    with cluster() as env:
+    if catalog and (sys.platform != "linux" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                    or os.environ.get("GITHUB_REPOSITORY") != "tanzil7890/orion"):
+        raise SystemExit("The KVM catalog probe requires a disposable Linux GitHub runner")
+    with cluster(catalog) as env:
+        if catalog:
+            return sp.run(CATALOG, cwd=ROOT, env=env, timeout=240).returncode
         if demo:
             return serve(env)
         for suite in (CARGO, RECONCILE, HTTP):
@@ -138,6 +161,6 @@ def main(demo=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["serve"]):
-        raise SystemExit("usage: postgres.py [serve]")
-    sys.exit(main(demo=bool(sys.argv[1:])))
+    if sys.argv[1:] not in ([], ["serve"], ["catalog"]):
+        raise SystemExit("usage: postgres.py [serve|catalog]")
+    sys.exit(main(demo=sys.argv[1:] == ["serve"], catalog=sys.argv[1:] == ["catalog"]))

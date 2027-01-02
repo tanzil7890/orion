@@ -75,6 +75,36 @@ impl Fixture {
         db
     }
 
+    #[allow(dead_code)] // Shared with non-catalog fixtures.
+    pub fn grant_catalog(&self) {
+        self.owner().batch_execute(&format!("
+            CREATE ROLE {0}_publisher NOLOGIN IN ROLE {0};
+            GRANT SELECT, INSERT (tenant_id,project_id,revision,image_id,snapshot,name,sequence,envelope,envelope_hash),
+                UPDATE (state,published_once,resource_version)
+                ON orion.template_revisions TO {0}_publisher;
+            GRANT SELECT, INSERT ON orion.template_requests TO {0}_publisher;
+            CREATE ROLE {0}_retention NOLOGIN;
+            GRANT USAGE ON SCHEMA orion TO {0}_retention;
+            GRANT SELECT ON orion.schema_migrations TO {0}_retention;
+            GRANT SELECT, UPDATE (envelope,resource_version)
+                ON orion.template_revisions TO {0}_retention;
+            GRANT SELECT, INSERT (tenant_id,project_id,revision,holder), UPDATE (released)
+                ON orion.template_pins TO {0}_retention;", self.name)).unwrap();
+    }
+    #[allow(dead_code)]
+    pub fn publisher(&self) -> Client {
+        let mut c = self.owner();
+        c.batch_execute(&format!("SET ROLE {}_publisher", self.name))
+            .unwrap();
+        c
+    }
+    #[allow(dead_code)]
+    pub fn retention(&self) -> Client {
+        let mut c = self.owner();
+        c.batch_execute(&format!("SET ROLE {}_retention", self.name))
+            .unwrap();
+        c
+    }
     pub fn grant_pages(&self) {
         self.owner()
             .batch_execute(&format!(

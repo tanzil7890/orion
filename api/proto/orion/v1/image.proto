@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package orion.v1;
+
+// Metadata returned by isolated inspection. A resolved tag never supplies
+// execution authority. A revision uses only digests of the original bytes.
+message ImageLayer {
+  string digest = 1;
+  string diff_id = 2;
+  string compression = 3;
+  uint64 size = 4;
+  uint64 expanded_size = 5;
+  uint32 entries = 6;
+}
+message InspectedImage {
+  string manifest_digest = 1;
+  string config_digest = 2;
+  string architecture = 3;
+  repeated ImageLayer layers = 4;
+}
+message ComponentImage {
+  string guest_digest = 1;
+  uint64 guest_size = 2;
+  string guest_lock_digest = 3;
+  string host_lock_digest = 4;
+  string upstreams_digest = 5;
+  string source_digest = 6;
+}

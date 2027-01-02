@@ -6,8 +6,14 @@ mod fixture;
 
 fn main() {
     let db = fixture::Fixture::new();
+    let role = if std::env::var_os("ORION__CONTROL__CATALOG_KEY").is_some() {
+        db.grant_catalog();
+        format!("{}_publisher", db.name)
+    } else {
+        db.name.clone()
+    };
     db.owner()
-        .batch_execute(&format!("CREATE ROLE orion_http LOGIN IN ROLE {}", db.name))
+        .batch_execute(&format!("CREATE ROLE orion_http LOGIN IN ROLE {role}"))
         .unwrap();
     println!(
         "{}",

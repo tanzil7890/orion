@@ -71,6 +71,18 @@ boundaries and the [qualification decision](docs/adr/0010-flash-qualification.md
 for the isolation and recovery model. Ordinary development still works without
 KVM. The release binary has no Flash serving mode.
 
+## Images and warm templates
+
+Run `just test-image` for the portable image and template checks and
+`just test-postgres` for publication, revocation and retention. Try the
+[offline metadata inspector](docs/architecture/image-pipeline.md) with
+a public fixture. The [private Linux workflow](docs/development/ci.md#image-qualification)
+rebuilds the pinned Flash v2 guest offline and checks a signed, tenant-empty
+template in KVM. The [catalog](docs/development/local-development.md#images-and-templates)
+is opt-in. Ordinary sandbox creation cannot launch a catalog revision.
+OCI inspection reads a staged layout without executing its contents.
+See the [supply chain limits](docs/security/supply-chain.md).
+
 ## Control metadata development
 
 Run `just test-postgres` to test tenant-scoped transactions, migrations,

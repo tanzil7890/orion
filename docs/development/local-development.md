@@ -65,7 +65,7 @@ Ctrl+C stops the service and deletes this temporary database. Use
 For a retained development database, first provision a dedicated project,
 the [reviewed schema and limited service grants](../architecture/control-plane.md#repository-contract).
 Use PostgreSQL 16 on a private mode-0700 Unix socket directory with peer
-authentication. The owner must apply migrations through 7 and grant the cursor
+authentication. The owner must apply migrations through 8 and grant the cursor
 columns listed in [the fixture](../../tests/integration/postgres/fixture.rs).
 Do not run the HTTP binary as the database owner. Set the token as above
 and export the following variables using the provisioned values.
@@ -94,6 +94,62 @@ Run `just production-check` to verify the release exclusions.
 For corrupt journals, missed reports and expired callbacks, follow
 [the recovery procedure](../architecture/control-plane.md#drive-recovery).
 The loopback API retains its process-local state.
+
+## Images and templates
+
+Use Python 3.11+, the workspace toolchain, and the PostgreSQL 16 tools above.
+Run one database suite at a time on a disk with limited free space.
+The disposable cluster holds the databases for all its test cases until exit.
+
+```bash
+just test-image
+just test-postgres
+just production-check
+```
+
+Follow the [offline inspector demo](../architecture/image-pipeline.md)
+to verify a signed metadata fixture. The fixture cannot activate a guest.
+The PostgreSQL suite exercises the [HTTP contract](../../tests/contract/catalog_http.py)
+with isolated keys. The disposable [Linux qualification](ci.md#image-qualification)
+supplies a real signed bundle and exercises activation under a pin.
+
+To enable metadata operations in the temporary HTTP model, start with the
+token from the PostgreSQL instructions. Supply the independently trusted
+Ed25519 **public** key as 64 lowercase hex characters without whitespace.
+Never trust a key supplied with an upload or enroll the example test key.
+
+```bash
+ORION__CONTROL__CATALOG_KEY="${CATALOG_PUBLIC_HEX:?set the trusted public key}" just dev-postgres
+```
+
+The temporary project and organization change each time. For a build
+issued to a stable scope, use the retained database instructions with
+the publisher grants and matching scope. Supply the public key to
+`serve`. A missing key disables these routes. A mismatched database
+role prevents startup.
+
+Use the authenticated prefix `/v1/projects/{project_id}` and a fresh
+`Idempotency-Key` for each mutation. Preserve the same request and key
+when retrying. Send nonempty bodies as `application/json`.
+
+1. Send the original signed JSON bytes with `POST /images:build`. This
+   imports a reviewed build without fetching an image or executing a
+   command. Reformatting the JSON invalidates the canonical encoding.
+2. Submit `{"revision":"sha256:…"}` to `POST /templates` with the exact
+   revision from step 1. Save the draft response ETag.
+3. Send an empty POST to `/templates/{revision}:test`, then
+   `/templates/{revision}:publish`, each with the latest quoted ETag
+   in `If-Match`. A stale version returns 412. Read current metadata at
+   `GET /templates/{revision}` before deciding whether to retry.
+4. List `GET /images` or `GET /templates`. Use `:deprecate` or `:revoke`
+   with a current ETag to withdraw new admission. Revocation is final.
+
+For a retained database use a separate shell with only
+`ORION__ENVIRONMENT=development` and the five scope and database variables
+above, using a dedicated retention login. Run
+`cargo run --locked -p orion-control --features dev-postgres -- collect-templates`.
+This command refuses HTTP credentials and publisher grants. It clears only
+unpinned revoked envelopes. See [retention and rollback](../adr/0037-development-template-catalog.md).
 
 ## Snapshot metadata and storage
 

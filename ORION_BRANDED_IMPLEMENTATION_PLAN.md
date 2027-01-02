@@ -22,7 +22,8 @@
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
 | 6 · Persistent control plane | Complete for one-region development with same-node Linux Flash v2 recovery | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
 | 7 · Regional edge | Verified for private Linux Flash v2, including a second edge kernel and local terminal replay | [Execution path](docs/architecture/data-plane-routing.md) · [qualification](docs/development/implementation-status.md#milestone-7-handoff) |
-| 8–15 · Images through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
+| 8 · Images and templates | Verified for a pinned private Linux Flash v2 bundle | [Image pipeline](docs/architecture/image-pipeline.md) · [tests and limits](docs/development/implementation-status.md#milestone-8-handoff) |
+| 9–15 · Volumes through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
 repeatable checks. Section 32 marks work packages. Section 37.9 records
@@ -3573,6 +3574,15 @@ docs/adr/0019-short-lived-route-tokens.md
 
 ## Milestone 8 — Images, Templates, and Hermetic Builder
 
+### Verified development scope
+
+- [x] Steps 1–3. Sign scoped immutable Flash revisions. Resolve tags or digests in offline Linux OCI layouts and reject unsafe archives in the inspection worker. Inspected layers cannot supply executable guest bytes.
+- [x] Steps 4 and 6. Reproduce the pinned guest byte for byte in a network-isolated build root and assemble the curated Flash v2 bundle. Trust is limited to the disposable qualification host.
+- [x] Steps 7–9. Verify the pinned dependency inventory, audit, provenance, compatibility and signature. Capture before tenant input, check memory and restore independent KVM guests through the node admission path.
+- [x] Steps 10–12. Exercise authenticated publication, monotonic rollout, deprecation, revocation, retention races and verified digest cache hits. See [the qualification record](docs/development/implementation-status.md#milestone-8-handoff).
+- [ ] Step 5. Orion Light stays disabled pending its experimental runtime and compatibility tests under Milestone 11.
+- [ ] Production admission needs independently trusted builds, key management and G5 qualification. The development catalog cannot launch a sandbox through the standard API.
+
 ### Goal
 
 Create reproducible immutable inputs and warm templates without permitting untrusted build logic on control or node hosts.
@@ -4467,9 +4477,12 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 29. **Exec streaming and reconnect** — [flow control and replay](tests/chaos/stream-reconnect/reconnect.rs), [live drain and replacement](docs/development/implementation-status.md#milestone-7-handoff).
   - [x] [Private TLS routing](tests/integration/edge-node/remote.rs) and [bounded terminal recovery](tests/chaos/stream-reconnect/durable.rs) under a live assignment.
   - [x] [Apple developer HTTP](docs/compatibility/flash-apple.md#4-run-the-native-loopback-http-api) for trusted one-shot Wasm.
-- [ ] 30. **Image/template manifest and builder seed**.
+- [x] 30. **Image/template manifest and builder seed** — [private Flash v2 pipeline](docs/architecture/image-pipeline.md).
+- [x] 31. **Offline OCI inspection** — [hostile layouts and expansion limits](tests/security/malicious-image).
+- [x] 32. **Curated Flash bundle** — [rebuild, evidence, signature and admitted KVM restore](tests/integration/image-build).
+- [x] 33. **Development catalog and retention** — [publication and collection](tests/integration/postgres/catalog.rs) and [HTTP contract](tests/contract/catalog_http.py).
 
-Continue with the PR 31–62 workbook in Section 37. Do not create one large “finish Orion” change.
+Continue with package 34 in the PR 31–62 workbook in Section 37. Do not create one large “finish Orion” change.
 
 ---
 
@@ -5089,7 +5102,10 @@ not mark a production gate as passed.
 - [x] Milestone 7 package 29. [Ordered reconnect and edge replacement](docs/development/implementation-status.md#milestone-7-handoff) on a live managed VM. Run `just test-edge` and the disposable Linux workflow.
 - [x] Private routing follow-up. Verify two TLS hops, encrypted terminal replay and [native Mac HTTP](docs/development/implementation-status.md#private-routing-and-native-http). Run `just test-mac-http`, `just test-edge`, `just production-check` and both isolated Linux jobs.
 - [ ] Public production serving requires the G5 evidence in section 37.4, including independent review and operational signoff.
-- [ ] Next, Milestone 8 package 30. Immutable image and template manifests and an isolated builder seed. Keep arbitrary image admission disabled.
+- [x] Milestone 8 packages 30–31. [Signed revisions](docs/adr/0021-immutable-template-revisions.md) and [bounded offline OCI inspection](docs/adr/0020-oci-ingestion-and-orion-manifest.md). Run `just test-image`.
+- [x] Milestone 8 packages 32–33. [Private Flash bundle, activation and retention](docs/development/implementation-status.md#milestone-8-handoff). Run `just test-postgres`, `just production-check` and the isolated Linux jobs.
+- [ ] Experimental Light artifacts and production trust remain unqualified. Keep arbitrary image admission disabled.
+- [ ] Next, Milestone 9 package 34. Define volume classes and single-writer leases with fencing before attachment.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, production database failover, portable recovery, production isolation and performance qualification.
 

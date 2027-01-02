@@ -53,6 +53,67 @@ fn authenticated_http_contract_and_crash_recovery() {
             .unwrap();
         assert!(result.success(), "{case}");
     }
+    #[cfg(feature = "test-catalog")]
+    {
+        let db = Fixture::new();
+        db.grant_catalog();
+        db.owner()
+            .batch_execute(&format!("GRANT {}_publisher TO orion_http", db.name))
+            .unwrap();
+        let (public, bytes) = orion_image::fixture(db.scope, "flash-v2", 1);
+        for phase in ["publish", "revoke"] {
+            let result = Command::new("python3")
+                .args(["tests/contract/catalog_http.py", phase])
+                .current_dir(&root)
+                .env("ORION_TEST_CONTROL", env!("CARGO_BIN_EXE_orion-control"))
+                .env("ORION_TEST_DB", &db.name)
+                .env("ORION_TEST_PROJECT", db.scope.project.to_string())
+                .env("ORION_TEST_ORG", db.scope.org.to_string())
+                .env("ORION_TEST_CATALOG_PUBLIC", hex::encode(public))
+                .env("ORION_TEST_CATALOG_ENVELOPE", hex::encode(&bytes))
+                .status()
+                .unwrap();
+            assert!(result.success(), "{phase}");
+        }
+        let collect = || {
+            Command::new(env!("CARGO_BIN_EXE_orion-control"))
+                .arg("collect-templates")
+                .env_clear()
+                .env("ORION__ENVIRONMENT", "development")
+                .env(
+                    "ORION__CONTROL__DB_SOCKET",
+                    env::var("ORION_TEST_PG_SOCKET").unwrap(),
+                )
+                .env("ORION__CONTROL__DB_NAME", &db.name)
+                .env("ORION__CONTROL__ORG_ID", db.scope.org.to_string())
+                .env("ORION__CONTROL__PROJECT_ID", db.scope.project.to_string())
+                .env("ORION__CONTROL__DB_USER", "orion_http")
+                .output()
+                .unwrap()
+        };
+        let denied = collect();
+        assert!(!denied.status.success());
+        assert!(String::from_utf8_lossy(&denied.stderr).contains("retention role required"));
+        db.owner()
+            .batch_execute(&format!(
+                "REVOKE {0}_publisher FROM orion_http;
+            GRANT {0}_retention TO orion_http;",
+                db.name
+            ))
+            .unwrap();
+        for count in [1, 0] {
+            let done = collect();
+            assert!(
+                done.status.success(),
+                "{}",
+                String::from_utf8_lossy(&done.stderr)
+            );
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&done.stdout).unwrap(),
+                serde_json::json!({"collected":count})
+            );
+        }
+    }
 }
 
 fn create() -> Mutation {

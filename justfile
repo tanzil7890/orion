@@ -74,6 +74,13 @@ runner-smoke:
 test-runner: runner-smoke
     python3 tests/integration/node-runner/runner_test.py
 
+# Portable template policy, archive, cache and build evidence tests.
+test-image:
+    cargo test --locked -p orion-image -p orion-builder -p image-inspector --all-features
+    cargo test --locked -p orion-node --features dev-template --lib
+    python3 -I tests/integration/image-build/test_hermetic.py
+    python3 -I tests/integration/image-build/test_reports.py
+
 # In-process routing and preview client tests. Real VM checks use isolated Linux.
 test-edge:
     cargo test --locked -p orion-edge -p orion-crypto -p orion-exec --all-features

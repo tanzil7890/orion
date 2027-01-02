@@ -12,3 +12,8 @@ pub mod activation;
 mod heartbeat;
 #[cfg(all(feature = "dev-reconcile", unix))]
 mod registration;
+
+#[cfg(all(feature = "dev-template", not(debug_assertions)))]
+compile_error!("Template admission is unavailable in production builds");
+#[cfg(feature = "dev-template")]
+pub mod template;

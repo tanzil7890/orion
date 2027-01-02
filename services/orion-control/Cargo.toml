@@ -9,13 +9,16 @@ workspace = true
 
 [features]
 default = []
-dev-postgres = ["dev-fake", "dep:orion-store", "orion-store/dev-model", "dep:postgres", "dep:orion-eventing"]
+test-catalog = ["dev-postgres", "orion-image/test-fixtures"]
+dev-postgres = ["dep:orion-image", "dep:hex", "dev-fake", "dep:orion-store", "orion-store/dev-model", "dep:postgres", "dep:orion-eventing"]
 dev-flash = ["dev-fake","dep:orion-node","orion-node/dev-flash"]
 dev-reconcile = ["dep:orion-domain", "dep:orion-errors", "dep:orion-store", "dep:orion-crypto",
                  "dep:orion-protocol", "orion-protocol/activation", "dep:orion-placement"]
 dev-fake = ["dep:orion-runtime-api","dep:hyper","dep:hyper-util","dep:orion-application", "dep:orion-domain", "dep:orion-errors", "dep:orion-api-types", "dep:orion-runtime-fake", "dep:axum", "dep:tokio", "dep:subtle", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+orion-image = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
 orion-crypto = { workspace = true, optional = true, features = ["routing"] }
 postgres = { workspace = true, optional = true }
 orion-eventing = { workspace = true, optional = true }
@@ -70,3 +73,9 @@ orion-policy.workspace = true
 name = "flash-recovery-control"
 path = "../../tests/conformance/runtime/flash/recovery_control.rs"
 required-features = ["dev-reconcile"]
+
+
+[[test]]
+name = "catalog_admission"
+path = "../../tests/integration/postgres/admission.rs"
+required-features = ["dev-postgres"]

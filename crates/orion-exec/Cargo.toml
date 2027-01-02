@@ -26,3 +26,8 @@ serde_json.workspace = true
 [dev-dependencies]
 orion-domain.workspace = true
 tempfile.workspace = true
+
+[[test]]
+name = "replay-process"
+path = "../../tests/chaos/stream-reconnect/process_cut.rs"
+required-features = ["dev-replay"]

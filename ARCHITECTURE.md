@@ -98,3 +98,16 @@ gateway and node. The node can [journal completed output](docs/adr/0034-terminal
 to its own encrypted store. Recovering a cursor grants no permission to
 start or relocate a worker. Administrative commands remain local. All
 three extra capabilities require explicit development configuration.
+
+## Image pipeline
+
+The [development builder](docs/architecture/image-pipeline.md) separates
+offline OCI inspection from the pinned Flash guest build. The issuer
+checks independently collected evidence and signs a scoped immutable
+revision. The [catalog](docs/adr/0037-development-template-catalog.md)
+stores publication and retention state. A separate qualification controller
+holds a committed pin while the node verifies the signed metadata and
+artifacts and streams the warm template to an isolated KVM unit. The
+existing lifecycle and private routing services do not select templates
+from this catalog. [Supply chain assumptions](docs/security/supply-chain.md)
+limit this path to trusted development infrastructure.

@@ -5,6 +5,7 @@ mod checks;
 mod image;
 mod local;
 mod runtime;
+mod warm;
 mod worker;
 use engine::{Sandbox, SandboxBuilder};
 use orion_runtime_flash::{Failure, MAX_ECHO, check_platform, request, verify_response};
@@ -37,6 +38,12 @@ fn qualify() -> Result<(), Failure> {
     }
     if std::env::args().nth(1).as_deref() == Some("benchmark") {
         return benchmark::run().map_err(|_| Failure::Call);
+    }
+    if let Some(mode @ ("warm" | "admitted")) = std::env::args().nth(1).as_deref() {
+        return warm::run(mode).map_err(|code| {
+            eprintln!("Template qualification refused {code:?}");
+            Failure::Snapshot
+        });
     }
     let bytes = include_bytes!(env!("ORION_GUEST"));
     let mut first = build(SandboxBuilder::from_bytes(bytes.to_vec())).map_err(|_| Failure::Boot)?;

@@ -1,3 +1,5 @@
+#[cfg(feature = "dev-postgres")]
+mod catalog;
 #[cfg(all(target_os = "linux", feature = "dev-flash"))]
 mod flash;
 use crate::bootstrap::{App, log, now};
@@ -149,6 +151,10 @@ async fn dispatch<B: Backend>(app: &App<B>, req: Request<Incoming>) -> Result<Re
     let data = to_bytes(Body::new(body), 16384)
         .await
         .map_err(|_| Code::PayloadTooLarge)?;
+    #[cfg(feature = "dev-postgres")]
+    if matches!(tail, ["templates" | "images" | "images:build", ..]) {
+        return catalog::route(app, &parts, tail, &data).await;
+    }
     let create = parts.method == Method::POST && tail == ["sandboxes"];
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
     if let Some(pool) = &app.flash {

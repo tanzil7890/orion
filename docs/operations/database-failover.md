@@ -18,8 +18,10 @@ Production promotion, replication lag and disaster recovery remain unqualified.
    or an empty worker directory cannot establish a safe lease deadline.
 4. With the owner, verify the database identity, applied migration hashes
    and scoped grants. Use the reviewed migration runner. Never edit applied
-   SQL or downgrade the ledger. Keep version 7 on rollback and use a
-   compatible binary. After a logical restore into a different cluster,
+   SQL or downgrade the ledger. Keep version 8 on rollback and use a
+   compatible binary. For a [template catalog](../adr/0037-development-template-catalog.md),
+   reconcile revocations, publication sequences and retained pins against
+   the last confirmed authority before admitting a build. After a logical restore into a different cluster,
    discard ephemeral page tokens, regenerate inserted transaction IDs on
    import and verify ordering and sequence high-water marks before listing.
    Do not carry transaction visibility snapshots between clusters.
