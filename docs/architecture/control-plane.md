@@ -141,7 +141,10 @@ The `dev-reconcile` libraries are excluded from release builds. See
 
 ### Provision and check a node
 
-Apply migrations through [version 7](../../migrations/control/0007_managed_checkpoints.sql).
+Apply migrations through [version 8](../../migrations/control/0008_template_catalog.sql).
+Keep both new catalog roles out of the scheduler. The
+[template catalog](../adr/0037-development-template-catalog.md) uses
+separate publisher and retention grants.
 Use the [restricted grants](../../tests/integration/postgres/fixture.rs).
 Alongside the version 5 challenge and renewal columns, grant only the
 scheduler INSERT on `stored` and UPDATE on `retained_disk` and `checkpoint`.

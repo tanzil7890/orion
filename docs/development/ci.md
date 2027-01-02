@@ -17,7 +17,7 @@ CI also runs `just test-runner` on an unprivileged Linux runner and
 introduction has no previous schema on main. Later comparisons use the base
 commit. A deliberate deletion and a stale generated fixture must be rejected.
 The handbook progress checker compares the work list and handoff sections
-across the two filenames, through Milestone 7.
+across the two filenames, through Milestone 8.
 
 The Linux repository job runs `just test-postgres` separately. This uses
 the Ubuntu 24.04 PostgreSQL 16 binaries and creates a private cluster for
@@ -93,6 +93,37 @@ receipts, encrypted memory, filesystem objects and live workspace data.
 It publishes timing fields without guest contents or keys. This qualification
 requires an actual Linux KVM host.
 
+## Image qualification
+
+`just check` runs the portable Rust and Python image tests. Use
+`just test-image` for the focused suite. `just test-postgres` verifies the
+[version 7 upgrade and concurrent catalog changes](../../tests/integration/postgres/catalog.rs),
+signed HTTP promotion, withdrawal and the restricted collector. Production
+checks exercise release refusal and keep archive parsers out of the node,
+controller and publisher dependency graphs.
+
+The [Linux Flash job](../../.github/workflows/orion-isolation.yml) on
+`work/orion-m8-images` and manual main qualification is the hardware test.
+It requires the disposable runner, pinned dependency tools and real KVM.
+
+1. Rebuild the guest offline in a private systemd root. Compare both
+   executables byte for byte and verify the pinned digest.
+2. Before any tenant service starts, capture a clean template. Check
+   independent VM identities and state, and refuse altered restore bytes.
+3. Recompute the pinned CycloneDX inventory and run both dependency audits.
+   Inspect tag and digest inputs and reject a malicious layer in the
+   [build worker](../../deploy/images/builder/qualify.sh). Reject changed
+   evidence and a substituted candidate before signing.
+4. Run the [catalog admission test](../../tests/integration/postgres/admission.rs)
+   against a private cluster using the installed PostgreSQL 16, 17 or 18
+   server. The primary database suite still requires 16. Confirm the exact
+   approved template reaches KVM after cold and cached node verification.
+   Revoke it, deny a new pin and collect the envelope only after release.
+
+Do not upload memory, evidence directories or credential material. The
+existing performance artifact covers the separate 21,000-cycle regression
+suite. Never infer build latency or public serving capacity from that suite.
+
 ## Work branch checks
 
 Trusted pushes to the named work branches in the hardware workflow run the standard checks plus
@@ -146,7 +177,7 @@ log credentials, cursors or guest output to diagnose a failed run.
 ## Apple Silicon development checks
 
 The [Apple workflow](../../.github/workflows/orion-apple.yml) runs on main
-and the named Milestone 4.1, 5, 6 and 7 work branches. Its Linux job audits both target graphs
+and the named Milestone 4.1, 5, 6, 7 and 8 work branches. Its Linux job audits both target graphs
 and reproduces the ARM64 cross-build. The Mac job exercises the portable
 control API, verifies a native guest build in two checkout paths and signs
 the local host. With virtualization it runs the hardware sequence. Without

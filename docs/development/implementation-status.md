@@ -330,20 +330,68 @@ Review the [drain runbook](../operations/edge-drain.md) before changing
 edge policy. Keep the [two TLS roles](../adr/0036-private-edge-ingress.md)
 separate and reconcile ambiguous calls without repeating a start.
 
+## Milestone 8 handoff
+
+**Packages 30–33 are verified for one private Linux x86-64 Flash v2
+bundle.** See the [image pipeline](../architecture/image-pipeline.md),
+[supply chain](../security/supply-chain.md) and
+[catalog decision](../adr/0037-development-template-catalog.md).
+
+- [x] Resolve tags to exact manifests in staged OCI layouts. Check Linux
+  architecture, descriptors, compression, path conflicts and expansion
+  limits. Never execute an image command or extract a layer on a host.
+- [x] At [`291fd94`](https://github.com/tanzil7890/orion/actions/runs/53262770053/job/164945327944)
+  the offline rebuild matched the pinned guest byte for byte. The KVM
+  probe scanned pre-capture memory, refused altered input and checked
+  clean counters and independent identities in two guests. The separate
+  21,000-cycle regression suite passed its existing latency budgets.
+- [x] At [`3fb8dfb`](https://github.com/tanzil7890/orion/commit/3fb8dfbad2219b9b78c44289ab7b87711b846c45),
+  the [Linux hardware job](https://github.com/tanzil7890/orion/actions/runs/53263404452/job/164947323055) checked the 239-component pinned
+  inventory, both audits, compatibility and provenance. It rejected a
+  malicious layer and tampered evidence before issuing a signed revision.
+  The scoped API published it. A committed pin covered cold and cached
+  node verification and a real KVM restore. Revocation blocked further
+  admissions and collection preserved the envelope until release.
+- [x] The [repository job](https://github.com/tanzil7890/orion/actions/runs/53263404595/job/164947323356) checked migration 8, role
+  separation, rollback, concurrent retention and signed HTTP mutations
+  across restart. The private PostgreSQL 16 suite passed 82 store,
+  19 reconciliation and 2 HTTP integration tests. The release check
+  excluded the development image, signing and admission modes.
+- [ ] Light templates need the experimental compatibility gate.
+  No registry fetch, arbitrary image execution, standard lifecycle
+  integration, production signing or public admission is enabled.
+  The supervisor, signing process and node probe rely on a single
+  disposable runner. Recovery and terminal replay still require trusted
+  local state. Independent fleet, security and operations gates remain open.
+
+### Regression notes
+
+A parallel replay test sometimes saw a lock inherited during child startup.
+The process-loss cut now runs in a separate test executable. A controller
+crash could also leave an outbox lease valid beyond the old polling window.
+A delayed inbox insert reproduced this case. The test waits for the observed
+lease only for claims held by interrupted dispatchers and verifies delivery
+and deduplication. Both fixes preserve the runtime locks and lease duration.
+
+Concurrent private clusters exhausted local disk space during validation.
+The disposable launcher now checks the server exit code, compresses WAL
+and uses a 256 MiB checkpoint target. These settings apply only to the
+temporary cluster. A sequential rerun passed all three suites and shut
+down cleanly. Allow extra space for databases, WAL and compiler output.
+
 ### Next work package
 
-**Milestone 8, package 30 — image and template manifests and builder seed.**
-Read the handbook's Milestone 8 and section 37, the
-[snapshot format](../architecture/snapshot-format-v1.md) and
-[capability model](../security/capability-model.md). Start with ADRs
-0020 and 0021, the image and template schemas under `api/proto/orion/v1`,
-`crates/orion-image` and `services/orion-builder`. Resolve mutable inputs
-to immutable digests. Test malicious paths, decompression limits, pinned
-revisions, signature policy and template compatibility. Keep untrusted
-builds off the controller and node. No production admission before
-isolated building and verification.
+**Milestone 9, package 34 — volume classes and exclusive writer leases.**
+Read section 37, the [placement lease](../../crates/orion-store/src/leases.rs),
+[managed checkpoint handoff](../adr/0032-managed-checkpoint-handoff.md)
+and [outage runbook](../operations/database-failover.md). Start with ADRs
+0022 and 0023, `api/proto/orion/v1/volume.proto`, `crates/orion-volume`
+and a new additive migration. Distinguish local from regional durability.
+Require a storage-enforced fence before attach. Race two writers, detach,
+expiry and stale callbacks before starting journal and barrier work.
+Do not advertise multi-writer storage or independent machine recovery.
 
-Run `just test-edge`, `just benchmark-edge`, `just test-postgres`,
-`just test-mac`, `just test-snapshot`, `just security` and
-`just release-check` on a clean checkout. Preserve both
-[Linux hardware jobs](ci.md#work-branch-checks) and API compatibility.
+Keep `just test-image`, `just test-postgres`, `just test-snapshot`,
+`just test-edge`, `just benchmark-edge`, `just test-mac`, `just security`,
+`just production-check` and the clean `just release-check` green. Preserve
+[Linux isolation and KVM](ci.md#work-branch-checks) and API compatibility.
