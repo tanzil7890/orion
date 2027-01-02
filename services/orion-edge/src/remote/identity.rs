@@ -6,10 +6,10 @@ use rustix::{
 };
 use rustls::{
     ClientConfig, CommonState, RootCertStore, ServerConfig,
-    client::Resumption,
+    client::{Resumption, verify_server_name},
     crypto::CryptoProvider,
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
-    server::WebPkiClientVerifier,
+    server::{ParsedCertificate, WebPkiClientVerifier},
     version::TLS13,
 };
 use std::{
@@ -20,8 +20,27 @@ use std::{
     sync::Arc,
 };
 
-const PROTOCOL: &[u8] = b"orion.route.v1";
-pub(super) const NAME: &str = "orion-node.internal";
+#[derive(Clone, Copy)]
+pub(super) struct Profile {
+    protocol: &'static [u8],
+    pub server: &'static str,
+    caller: &'static str,
+    pub ready: &'static [u8],
+}
+
+pub(super) const ROUTE: Profile = Profile {
+    protocol: b"orion.route.v1",
+    server: "orion-node.internal",
+    caller: "orion-edge.internal",
+    ready: b"orion.route.v1 ready",
+};
+pub(super) const EXEC: Profile = Profile {
+    protocol: b"orion.exec.v1",
+    server: "orion-edge.internal",
+    caller: "uid-60977.orion.internal",
+    ready: b"orion.exec.v1 ready",
+};
+
 type Certificate = CertificateDer<'static>;
 
 pub struct Identity {
@@ -41,6 +60,13 @@ fn provider() -> Arc<CryptoProvider> {
 
 fn invalid<T>(_: T) -> io::Error {
     io::ErrorKind::InvalidData.into()
+}
+
+// Reject swapped service directories before opening the listener. Verify
+// the configured and pinned names in addition to handshake verification.
+fn check_name(cert: &Certificate, expected: &'static str) -> io::Result<()> {
+    let parsed = ParsedCertificate::try_from(cert).map_err(invalid)?;
+    verify_server_name(&parsed, &expected.try_into().map_err(invalid)?).map_err(invalid)
 }
 
 impl Identity {
@@ -87,19 +113,23 @@ impl Identity {
     }
 
     pub(super) fn client(self) -> io::Result<(Arc<ClientConfig>, Certificate)> {
+        check_name(&self.cert, ROUTE.caller)?;
+        check_name(&self.peer, ROUTE.server)?;
         let mut config = ClientConfig::builder_with_provider(provider())
             .with_protocol_versions(&[&TLS13])
             .map_err(invalid)?
             .with_root_certificates(self.roots)
             .with_client_auth_cert(vec![self.cert], self.key)
             .map_err(invalid)?;
-        config.alpn_protocols = vec![PROTOCOL.to_vec()];
+        config.alpn_protocols = vec![ROUTE.protocol.to_vec()];
         config.resumption = Resumption::disabled();
         config.enable_early_data = false;
         Ok((Arc::new(config), self.peer))
     }
 
-    pub(super) fn server(self) -> io::Result<(Arc<ServerConfig>, Certificate)> {
+    pub(super) fn server(self, profile: Profile) -> io::Result<(Arc<ServerConfig>, Certificate)> {
+        check_name(&self.cert, profile.server)?;
+        check_name(&self.peer, profile.caller)?;
         let provider = provider();
         let verifier =
             WebPkiClientVerifier::builder_with_provider(Arc::new(self.roots), provider.clone())
@@ -111,7 +141,7 @@ impl Identity {
             .with_client_cert_verifier(verifier)
             .with_single_cert(vec![self.cert], self.key)
             .map_err(invalid)?;
-        config.alpn_protocols = vec![PROTOCOL.to_vec()];
+        config.alpn_protocols = vec![profile.protocol.to_vec()];
         config.send_tls13_tickets = 0;
         config.max_early_data_size = 0;
         Ok((Arc::new(config), self.peer))
@@ -120,9 +150,13 @@ impl Identity {
 
 /// This supplements the standard chain, validity, purpose and server DNS
 /// checks. A different leaf under the same CA cannot impersonate a service.
-pub(super) fn pinned(conn: &CommonState, expected: &Certificate) -> io::Result<()> {
+pub(super) fn pinned(
+    conn: &CommonState,
+    expected: &Certificate,
+    profile: Profile,
+) -> io::Result<()> {
     if conn.is_handshaking()
-        || conn.alpn_protocol() != Some(PROTOCOL)
+        || conn.alpn_protocol() != Some(profile.protocol)
         || conn.peer_certificates().and_then(|chain| chain.first()) != Some(expected)
     {
         return Err(io::ErrorKind::PermissionDenied.into());

@@ -223,9 +223,9 @@ def qualify(api):
                 time.sleep(1.1)
                 hosts["resume"](peer, token, pending)
                 after = stage("stats")["node"]
-                assert sum(after["total"]) == sum(before["total"]) + 2
-                assert sum(after["dispatch"]) == sum(before["dispatch"]) + 1
-                print("PASS private cross-kernel mTLS replay and one KVM read without PostgreSQL")
+                assert sum(after["total"]) == sum(before["total"]) + 3
+                assert sum(after["dispatch"]) == sum(before["dispatch"]) + 2
+                print("PASS private cross-kernel mTLS replay and two KVM reads without PostgreSQL")
                 start_db()
             stage("stop", 42, [first, second])
             assert client("revoked", token)

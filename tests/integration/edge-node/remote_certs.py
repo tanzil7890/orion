@@ -7,7 +7,16 @@ import tempfile
 
 
 def generate(root: Path):
-    """The trusted supervisor gives each service only its own private directory."""
+    """Create the node channel. The client is the trusted forwarding edge."""
+    _pair(root, "node", "edge")
+
+
+def generate_ingress(root: Path):
+    """A separate CA and keys for the private, single-principal client channel."""
+    _pair(root, "ingress", "client")
+
+
+def _pair(root, server, caller):
     root = root.resolve()
     root.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
@@ -37,14 +46,24 @@ basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=clientAuth
 subjectAltName=DNS:orion-edge.internal
+[ingress]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:orion-edge.internal
+[client]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth
+subjectAltName=DNS:uid-60977.orion.internal
 """)
         private_key()
         (work / "key.pem").rename(work / "ca.key")
         openssl("req", "-new", "-x509", "-config", "profile", "-extensions", "ca",
-                "-key", "ca.key", "-sha256", "-days", "1", "-subj", "/CN=Orion private test CA",
+                "-key", "ca.key", "-sha256", "-days", "1", "-subj", f"/CN=Orion private {server} test CA",
                 "-out", "ca.pem")
         openssl("x509", "-in", "ca.pem", "-outform", "DER", "-out", "ca.der")
-        for serial, role in enumerate(("node", "edge"), 1):
+        for serial, role in enumerate((server, caller), 1):
             folder = root / role
             folder.mkdir(mode=0o700)
             private_key()
@@ -55,10 +74,19 @@ subjectAltName=DNS:orion-edge.internal
                     "-extensions", role, "-outform", "DER", "-out", folder / "cert.der")
             openssl("pkcs8", "-topk8", "-nocrypt", "-in", "key.pem", "-outform", "DER",
                     "-out", folder / "key.der")
+            if role == "client":
+                # Python's SSLContext accepts PEM for local identity material.
+                openssl("x509", "-inform", "DER", "-in", folder / "cert.der",
+                        "-out", folder / "cert.pem")
+                openssl("pkcs8", "-topk8", "-nocrypt", "-in", "key.pem",
+                        "-out", folder / "key.pem")
             shutil.copy(work / "ca.der", folder / "ca.der")
-        for role, peer in (("node", "edge"), ("edge", "node")):
+        for role, peer in ((server, caller), (caller, server)):
             shutil.copy(root / peer / "cert.der", root / role / "peer.der")
 
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]))
+    root = Path(sys.argv[1])
+    generate(root)
+    if sys.argv[2:] == ["--ingress"]:
+        generate_ingress(root)

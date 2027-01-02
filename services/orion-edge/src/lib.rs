@@ -1,5 +1,7 @@
 //! Offline regional routing. No control service, database driver or VM backend.
 pub mod auth;
+#[cfg(any(all(target_os = "linux", feature = "dev-edge"), feature = "dev-remote"))]
+mod client;
 pub mod directory;
 mod limits;
 pub mod metrics;

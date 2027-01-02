@@ -24,12 +24,15 @@ mkdir /run/orion-edge /run/orion-edge-admin
 chown 60976:60977 /run/orion-edge
 chown 60976:60974 /run/orion-edge-admin
 chmod 2750 /run/orion-edge /run/orion-edge-admin
-chown -R 60976:60976 /run/orion-flash-config/tls/edge
+chown -R 60976:60976 /run/orion-flash-config/tls
 echo ORION_BOOT_edge
-/setpriv --reuid=60976 --regid=60976 --clear-groups --no-new-privs /edge qualify-remote 10.77.0.1:9443 </dev/null &
+/setpriv --reuid=60976 --regid=60976 --clear-groups --no-new-privs /edge qualify-remote 10.77.0.1:9443 10.77.0.2:9444 </dev/null &
 edge=$!
 while [ ! -S /run/orion-edge/exec.sock ]; do kill -0 "$edge"; sleep 0.05; done
-echo ORION_BOOT_client
-/setpriv --reuid=60977 --regid=60977 --clear-groups --no-new-privs /client
+echo "ORION_REMOTE_READY $(cat /proc/sys/kernel/random/boot_id)"
+read -r action
+[ "$action" = stop ]
 kill "$edge"
+wait "$edge" || [ "$?" = 143 ]
+echo ORION_REMOTE_STOPPED
 reboot -f

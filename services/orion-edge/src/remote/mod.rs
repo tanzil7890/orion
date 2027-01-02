@@ -4,7 +4,7 @@ mod identity;
 mod server;
 
 pub use identity::Identity;
-pub use server::{Server, serve_node};
+pub use server::{Server, serve_edge, serve_node};
 
 use crate::{
     Batch, Binding, Request,
@@ -31,7 +31,7 @@ const IDLE: Duration = Duration::from_secs(5);
 const LIFETIME: Duration = Duration::from_secs(15);
 // A TLS 1.3 client can finish before the server accepts its certificate.
 // Require an authenticated confirmation of the node's pin check as well.
-const READY: &[u8] = b"orion.route.v1 ready";
+const READY: &[u8] = identity::ROUTE.ready;
 
 fn private(ip: IpAddr) -> bool {
     matches!(ip, IpAddr::V4(v4) if v4.is_private() || v4.is_loopback())
@@ -126,13 +126,14 @@ impl Remote {
         };
         let mut conn = ClientConnection::new(
             self.config.clone(),
-            identity::NAME
+            identity::ROUTE
+                .server
                 .try_into()
                 .map_err(|_| io::ErrorKind::InvalidInput)?,
         )
         .map_err(|_| io::ErrorKind::InvalidData)?;
         conn.complete_io(&mut io)?;
-        identity::pinned(&conn, &self.peer)?;
+        identity::pinned(&conn, &self.peer, identity::ROUTE)?;
         let mut stream = StreamOwned::new(conn, io);
         let mut ready = [0u8; READY.len()];
         stream.read_exact(&mut ready)?;

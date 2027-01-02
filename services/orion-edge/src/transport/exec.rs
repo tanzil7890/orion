@@ -1,9 +1,9 @@
 //! Separate control and client sockets. Only the controller may push
 //! directory records, read aggregate metrics or drain a replica.
 use super::*;
+use crate::client::client_reply;
 use crate::{Verifier, proxy::Gateway};
 use serde::Deserialize;
-use serde_json::json;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -15,21 +15,8 @@ enum Admin {
 
 fn serve_client(stream: UnixStream, edge: &Gateway<impl Backend>) -> io::Result<()> {
     let mut channel = Channel::new(stream, Instant::now() + Duration::from_secs(4));
-    let result = read_frame(&mut channel)
-        .map_err(|_| Code::InvalidArgument)
-        .and_then(|request| edge.handle(PRINCIPAL, request));
-    let reply = match result {
-        Ok(batch) => json!({"batch":batch}),
-        Err(code) => {
-            let retry = match code {
-                Code::ResourceExhausted => Some(1000),
-                Code::Unavailable => Some(100),
-                _ => None,
-            };
-            json!({"error":code,"retry_after_ms":retry})
-        }
-    };
-    write_frame(channel, &reply)
+    let request = read_frame(&mut channel).map_err(|_| Code::InvalidArgument);
+    write_frame(channel, &client_reply(edge, request))
 }
 
 fn serve_admin(stream: UnixStream, edge: &Gateway<impl Backend>) -> io::Result<()> {
@@ -61,26 +48,47 @@ pub fn serve() -> io::Result<()> {
     match (args.next().as_deref(), args.next(), args.next()) {
         (Some("qualify"), None, None) => listen(
             keys,
+            None,
             Pool {
                 node,
                 channels: Default::default(),
             },
         ),
         #[cfg(feature = "dev-remote")]
-        (Some("qualify-remote"), Some(peer), None) => {
+        (Some("qualify-remote"), Some(peer), ingress) if args.next().is_none() => {
             use crate::remote::{Identity, Remote};
             let peer = peer.parse().map_err(|_| io::ErrorKind::InvalidInput)?;
             let identity =
                 Identity::load(std::path::Path::new("/run/orion-flash-config/tls/edge"))?;
-            listen(keys, Remote::new(node, peer, identity)?)
+            let ingress = ingress
+                .map(|s| s.parse().map_err(|_| io::ErrorKind::InvalidInput))
+                .transpose()?;
+            listen(keys, ingress, Remote::new(node, peer, identity)?)
         }
         _ => Err(io::ErrorKind::InvalidInput.into()),
     }
 }
 
-fn listen(keys: Verifier, pool: impl Backend + Send + Sync + 'static) -> io::Result<()> {
+fn listen(
+    keys: Verifier,
+    ingress: Option<std::net::SocketAddr>,
+    pool: impl Backend + Send + Sync + 'static,
+) -> io::Result<()> {
     let edge =
         Arc::new(Gateway::new(keys, "local".into(), pool).map_err(|_| io::ErrorKind::InvalidData)?);
+    #[cfg(feature = "dev-remote")]
+    let _ingress = if let Some(address) = ingress {
+        let identity = crate::remote::Identity::load(std::path::Path::new(
+            "/run/orion-flash-config/tls/ingress",
+        ))?;
+        Some(crate::remote::serve_edge(edge.clone(), address, identity)?)
+    } else {
+        None
+    };
+    #[cfg(not(feature = "dev-remote"))]
+    if ingress.is_some() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let admin = listener("/run/orion-edge-admin/control.sock")?;
     let controller = edge.clone();
     thread::Builder::new()

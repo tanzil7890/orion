@@ -8,7 +8,7 @@ if __name__ == "__main__" and (not __debug__ or os.geteuid() != 60977):
     raise SystemExit("isolated preview client required")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from orion_edge import Client, EdgeError
+from orion_edge import Client, EdgeError, PrivateClient
 
 
 def read(client, component, expected):
@@ -65,5 +65,10 @@ def run(action, client, data):
 
 if __name__ == "__main__":
     token, data = json.loads(sys.stdin.buffer.read(8193))
-    client = Client("/run/orion-edge/exec.sock", token, edge_uid=60976)
-    json.dump(run(sys.argv[1], client, data), sys.stdout)
+    action = sys.argv[1]
+    if action == "remote":
+        client = PrivateClient("10.77.0.2", 9444, token, identity="/run/orion-flash-config/tls/client")
+        action = "finish"
+    else:
+        client = Client("/run/orion-edge/exec.sock", token, edge_uid=60976)
+    json.dump(run(action, client, data), sys.stdout)

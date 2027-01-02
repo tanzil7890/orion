@@ -27,7 +27,7 @@ def install(source, dest, mode):
 
 def image(work, config):
     # No root disk, package manager, host mounts, external DNS or cloud keys.
-    # The only application secrets in the image are a disposable TLS identity.
+    # Only disposable edge TLS identities are included in this image.
     root = work / "image"
     for folder in ("bin", "dev", "proc", "sys", "modules", "run"):
         (root / folder).mkdir(parents=True)
@@ -36,7 +36,6 @@ def image(work, config):
     install("/bin/busybox", root / "bin/busybox", 0o555)
     install("/usr/bin/setpriv", root / "setpriv", 0o555)
     install(config / "orion-edge", root / "edge", 0o555)
-    install("target/debug/examples/cross-host-client", root / "client", 0o555)
     # Only copy distributions' runtime libraries. Never execute ldd on a guest.
     libs = subprocess.check_output(["ldd", "/usr/bin/setpriv"], text=True, timeout=5)
     shared = re.findall(r"(/[^\s]+) \(0x", libs)
@@ -45,7 +44,8 @@ def image(work, config):
         install(path, root / path.lstrip("/"), 0o555)
     cfg = root / "run/orion-flash-config"
     install(config / "edge.json", cfg / "edge.json", 0o444)
-    shutil.copytree(config / "tls/edge", cfg / "tls/edge")
+    for role in ("edge", "ingress"):
+        shutil.copytree(config / "tls" / role, cfg / "tls" / role)
 
     # Use the running runner's signed distribution kernel and matching modules.
     # Built-in drivers do not require a module. Include dependencies in order.
@@ -98,7 +98,7 @@ def wait_ready(proc):
             assert uuid.UUID(found[1].decode()) != uuid.UUID(Path("/proc/sys/kernel/random/boot_id").read_text().strip())
             return
     # The private key already exists in the image. Only report known markers.
-    for marker in (b"proc", b"devices", b"drivers", b"network", b"edge", b"client"):
+    for marker in (b"proc", b"devices", b"drivers", b"network", b"edge"):
         if b"ORION_BOOT_" + marker in data:
             print("Reached edge boot stage", marker.decode())
     raise RuntimeError("Private edge kernel did not become ready")
@@ -136,15 +136,18 @@ def boot(config):
 
 
 def resume(peer, token, pending):
-    cursor, identity = pending
-    frame = dict(cursor, version=1, event=dict(type="resume", window=64))
-    data = json.dumps([token, frame, identity], separators=(",", ":")).encode() + b"\n"
-    assert len(data) < 4096
-    # Only pass the grant over the private pipe once the guest disables echo.
-    # Never include console bytes in errors after this point.
-    out, _ = peer.communicate(data, timeout=7)
-    if peer.returncode != 0 or b"ORION_REMOTE_PASS" not in out.splitlines():
-        raise RuntimeError("Authenticated remote replay and worker probe failed")
+    # Both network hops require distinct identities. The client is a
+    # dedicated unprivileged process with no controller or node credentials.
+    cmd = LINK + ["setpriv", "--reuid=60977", "--regid=60977", "--clear-groups",
+                  "--no-new-privs", "/usr/bin/python3", "-I", "-u",
+                  "/run/orion-flash-config/preview_live.py", "remote"]
+    result = subprocess.run(cmd, cwd="/", env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"},
+                            input=json.dumps([token, pending]).encode(), stdout=subprocess.PIPE,
+                            timeout=7, check=True)
+    assert json.loads(result.stdout) is True
+    out, _ = peer.communicate(b"stop\n", timeout=4)
+    if peer.returncode != 0 or b"ORION_REMOTE_STOPPED" not in out.splitlines():
+        raise RuntimeError("Remote edge did not shut down cleanly")
 
 
 @contextmanager
@@ -158,9 +161,12 @@ def network(api):
     tls.mkdir(mode=0o700)
     run("ip", "netns", "add", NS)
     try:
-        runpy.run_path(str(HERE / "remote_certs.py"))["generate"](tls)
-        for path in [tls / "node", *(tls / "node").glob("*.der")]:
-            os.chown(path, NODE, NODE)
+        certs = runpy.run_path(str(HERE / "remote_certs.py"))
+        certs["generate"](tls)
+        certs["generate_ingress"](tls)
+        for role, uid in [("node", NODE), ("client", 60977)]:
+            for path in [tls / role, *(tls / role).iterdir()]:
+                os.chown(path, uid, uid)
         tls.chmod(0o711)
         run(*LINK, "ip", "tuntap", "add", "dev", "oriontap", "mode", "tap", "user", str(VMM))
         run(*LINK, "ip", "addr", "add", "10.77.0.1/30", "dev", "oriontap")

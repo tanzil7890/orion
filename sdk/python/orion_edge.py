@@ -1,10 +1,12 @@
-"""Internal Orion v1 client for the private Unix edge. See README.md."""
+"""Internal Orion v1 client for the private edge. See README.md."""
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import socket
+import ssl
 import stat
 import struct
 import time
@@ -127,37 +129,17 @@ def _validate(batch, exec_id, sequence, ack):
     return ack
 
 
-class Client:
-    """Use the authenticated socket owner. No automatic retry after uncertain delivery."""
-
-    def __init__(self, path, token, *, edge_uid=60976):
-        self._path = Path(path)
-        _check(self._path.is_absolute() and ".." not in self._path.parts and _int(edge_uid)
-               and isinstance(token, str) and 0 < len(token) <= 3072
+class _Calls:
+    def __init__(self, token):
+        _check(isinstance(token, str) and 0 < len(token) <= 3072
                and re.fullmatch(r"[a-f0-9]+", token), "invalid_argument")
-        self._token, self._uid = token, edge_uid
+        self._token = token
 
-    def _exchange(self, frame):
+    def _payload(self, frame):
         raw = json.dumps({"token": self._token, "frame": frame},
                          separators=(",", ":"), ensure_ascii=False).encode()
         _check(len(raw) <= _MAX, "payload_too_large")
-        deadline, sent = time.monotonic() + 4, False
-        try:
-            inode = _socket_id(self._path, self._uid)
-            with socket.socket(socket.AF_UNIX) as sock:
-                sock.settimeout(max(0, deadline - time.monotonic()))
-                sock.connect(os.fspath(self._path))
-                _check(_socket_id(self._path, self._uid) == inode, "forbidden")
-                if hasattr(socket, "SO_PEERCRED"):
-                    cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
-                    _check(struct.unpack("iII", cred)[1] == self._uid, "forbidden")
-                sent = True
-                sock.sendall(struct.pack(">I", len(raw)) + raw)
-                size = int.from_bytes(_read(sock, 4, deadline), "big")
-                _check(0 < size <= _MAX)
-                return _decode(_read(sock, size, deadline))
-        except OSError:
-            raise EdgeError("outcome_unknown" if sent else "unavailable") from None
+        return struct.pack(">I", len(raw)) + raw
 
     def session(self, cursor=None):
         """Create a fresh operation or reattach to a private cursor."""
@@ -178,6 +160,103 @@ class Client:
             _check(_size(value) == result["exit"][name + "_bytes"])
             result[name] = value
         return result
+
+
+def _receive(sock, deadline):
+    size = int.from_bytes(_read(sock, 4, deadline), "big")
+    _check(0 < size <= _MAX)
+    return _decode(_read(sock, size, deadline))
+
+
+class Client(_Calls):
+    """Use the authenticated socket owner. No automatic retry after uncertain delivery."""
+
+    def __init__(self, path, token, *, edge_uid=60976):
+        super().__init__(token)
+        self._path = Path(path)
+        _check(self._path.is_absolute() and ".." not in self._path.parts and _int(edge_uid),
+               "invalid_argument")
+        self._uid = edge_uid
+
+    def _exchange(self, frame):
+        raw = self._payload(frame)
+        deadline, sent = time.monotonic() + 4, False
+        try:
+            inode = _socket_id(self._path, self._uid)
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.settimeout(max(0, deadline - time.monotonic()))
+                sock.connect(os.fspath(self._path))
+                _check(_socket_id(self._path, self._uid) == inode, "forbidden")
+                if hasattr(socket, "SO_PEERCRED"):
+                    cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                    _check(struct.unpack("iII", cred)[1] == self._uid, "forbidden")
+                sent = True
+                sock.sendall(raw)
+                return _receive(sock, deadline)
+        except OSError:
+            raise EdgeError("outcome_unknown" if sent else "unavailable") from None
+
+
+class PrivateClient(_Calls):
+    """Operator-enrolled TLS edge. Accept no addresses or trust roots from a route."""
+
+    def __init__(self, address, port, token, *, identity):
+        super().__init__(token)
+        try:
+            ip = ipaddress.IPv4Address(address)
+        except ipaddress.AddressValueError:
+            raise EdgeError("invalid_argument") from None
+        _check(str(ip) == address and _int(port, 1, 65535) and any(
+            ip in ipaddress.IPv4Network(cidr) for cidr in
+            ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")),
+            "invalid_argument")
+        _check(ssl.HAS_TLSv1_3 and ssl.HAS_ALPN, "unsupported_capability")
+        self._peer = (address, port)
+        root = Path(identity)
+        _check(root.is_absolute() and ".." not in root.parts, "forbidden")
+        try:
+            for parent in (*reversed(root.parents), root):
+                st = parent.lstat()
+                _check(stat.S_ISDIR(st.st_mode) and st.st_uid in (0, os.geteuid()), "forbidden")
+                if st.st_mode & 0o022:
+                    _check(st.st_uid == 0 and st.st_mode & stat.S_ISVTX, "forbidden")
+            _check(st.st_uid == os.geteuid() and stat.S_IMODE(st.st_mode) == 0o700, "forbidden")
+            for name in ("ca.der", "peer.der", "cert.pem", "key.pem"):
+                st = (root / name).lstat()
+                _check(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and st.st_nlink == 1
+                       and stat.S_IMODE(st.st_mode) in (0o400, 0o600)
+                       and 0 < st.st_size <= 16384, "forbidden")
+            self._pin = (root / "peer.der").read_bytes()
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
+            context.set_alpn_protocols(["orion.exec.v1"])
+            context.load_verify_locations(cadata=(root / "ca.der").read_bytes())
+            context.load_cert_chain(root / "cert.pem", root / "key.pem", password=b"")
+            self._tls = context
+        except (OSError, ValueError):
+            raise EdgeError("forbidden") from None
+
+    def _exchange(self, frame):
+        raw = self._payload(frame)
+        deadline, sent = time.monotonic() + 5, False
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
+                tcp.settimeout(1)
+                tcp.connect(self._peer)
+                with self._tls.wrap_socket(tcp, server_hostname="orion-edge.internal") as sock:
+                    _check(sock.selected_alpn_protocol() == "orion.exec.v1"
+                           and sock.getpeercert(binary_form=True) == self._pin, "forbidden")
+                    ready = b"orion.exec.v1 ready"
+                    _check(_read(sock, len(ready), deadline) == ready, "forbidden")
+                    _check(time.monotonic() < deadline, "unavailable")
+                    sock.settimeout(max(0, deadline - time.monotonic()))
+                    sent = True
+                    sock.sendall(raw)
+                    return _receive(sock, deadline)
+        except ssl.SSLCertVerificationError:
+            raise EdgeError("forbidden") from None
+        except OSError:
+            raise EdgeError("outcome_unknown" if sent else "unavailable") from None
 
 
 class Session:

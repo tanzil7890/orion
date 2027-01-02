@@ -1,9 +1,12 @@
-//! Fixed-size node listener for the private TLS profile.
-use super::{CALL, CONNECTIONS, HANDSHAKE, IDLE, LIFETIME, READY, Timed, identity, private};
+//! Bounded, mutually authenticated listeners for two disjoint TLS profiles.
+use super::{CALL, CONNECTIONS, HANDSHAKE, IDLE, LIFETIME, Timed, identity, private};
 use crate::{
+    client::client_reply,
     node::{Node, Worker},
+    proxy::{Backend, Gateway},
     wire::{Hop, PRINCIPAL, Reply},
 };
+use orion_errors::Code;
 use orion_protocol::{read_frame, write_frame};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::CertificateDer};
@@ -52,14 +55,75 @@ impl Drop for Server {
     }
 }
 
-struct Endpoint<W> {
+type Channel = StreamOwned<ServerConnection, Timed>;
+
+/// The listener's role determines both its identity policy and the complete
+/// wire vocabulary. An authenticated peer cannot select a protocol handler.
+trait Service {
+    const PROFILE: identity::Profile;
+    fn exchange(
+        &self,
+        stream: &mut Channel,
+        closing: &AtomicBool,
+        start: Instant,
+    ) -> io::Result<()>;
+}
+
+impl<W: Worker> Service for Node<W> {
+    const PROFILE: identity::Profile = identity::ROUTE;
+
+    fn exchange(
+        &self,
+        stream: &mut Channel,
+        closing: &AtomicBool,
+        start: Instant,
+    ) -> io::Result<()> {
+        let expires = start + LIFETIME;
+        loop {
+            stream.sock.deadline = expires.min(Instant::now() + IDLE);
+            let request = read_frame::<Hop>(&mut *stream)?;
+            stream.sock.remaining()?;
+            if closing.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            stream.sock.deadline = expires.min(Instant::now() + CALL);
+            let response = match request {
+                Hop::Lookup(b) => Reply::Record(self.lookup(&b)),
+                Hop::Exec(req) => Reply::Frames(self.handle(PRINCIPAL, req)),
+            };
+            write_frame(&mut *stream, &response)?;
+        }
+    }
+}
+
+impl<B: Backend> Service for Gateway<B> {
+    const PROFILE: identity::Profile = identity::EXEC;
+
+    fn exchange(&self, stream: &mut Channel, closing: &AtomicBool, _: Instant) -> io::Result<()> {
+        // Exactly one exec frame. No admin commands and no node lookup RPCs.
+        // The pinned ingress client represents the single enrolled principal.
+        let ready = Instant::now();
+        stream.sock.deadline = ready + Duration::from_secs(1);
+        let request = read_frame(&mut *stream).map_err(|_| Code::InvalidArgument);
+        stream.sock.remaining()?;
+        if closing.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        stream.sock.deadline = ready + Duration::from_secs(4);
+        write_frame(&mut *stream, &client_reply(self, request))?;
+        stream.conn.send_close_notify();
+        stream.flush()
+    }
+}
+
+struct Endpoint<S> {
     listener: TcpListener,
-    node: Arc<Node<W>>,
+    service: Arc<S>,
     config: Arc<ServerConfig>,
     peer: CertificateDer<'static>,
 }
 
-impl<W: Worker> Endpoint<W> {
+impl<S: Service> Endpoint<S> {
     fn serve(&self, socket: TcpStream, closing: &AtomicBool) -> io::Result<()> {
         let start = Instant::now();
         socket.set_nonblocking(false)?;
@@ -71,25 +135,14 @@ impl<W: Worker> Endpoint<W> {
         let mut conn =
             ServerConnection::new(self.config.clone()).map_err(|_| io::ErrorKind::InvalidData)?;
         conn.complete_io(&mut io)?;
-        identity::pinned(&conn, &self.peer)?;
-        let mut stream = StreamOwned::new(conn, io);
-        stream.write_all(READY)?;
-        stream.flush()?;
-        let expires = start + LIFETIME;
-        loop {
-            stream.sock.deadline = expires.min(Instant::now() + IDLE);
-            let request = read_frame::<Hop>(&mut stream)?;
-            stream.sock.remaining()?;
-            if closing.load(Ordering::Acquire) {
-                return Ok(());
-            }
-            stream.sock.deadline = expires.min(Instant::now() + CALL);
-            let response = match request {
-                Hop::Lookup(b) => Reply::Record(self.node.lookup(&b)),
-                Hop::Exec(req) => Reply::Frames(self.node.handle(PRINCIPAL, req)),
-            };
-            write_frame(&mut stream, &response)?;
+        identity::pinned(&conn, &self.peer, S::PROFILE)?;
+        if conn.server_name() != Some(S::PROFILE.server) {
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
+        let mut stream = StreamOwned::new(conn, io);
+        stream.write_all(S::PROFILE.ready)?;
+        stream.flush()?;
+        self.service.exchange(&mut stream, closing, start)
     }
 
     fn accept(&self, slot: &Slot) {
@@ -149,10 +202,28 @@ pub fn serve_node<W: Worker + Send + Sync + 'static>(
     address: SocketAddr,
     identity: identity::Identity,
 ) -> io::Result<Server> {
+    listen(node, address, identity)
+}
+
+/// One authenticated exec request per connection, for the private client
+/// only. Admin and directory traffic remain on their existing channels.
+pub fn serve_edge<B: Backend + Send + Sync + 'static>(
+    edge: Arc<Gateway<B>>,
+    address: SocketAddr,
+    identity: identity::Identity,
+) -> io::Result<Server> {
+    listen(edge, address, identity)
+}
+
+fn listen<S: Service + Send + Sync + 'static>(
+    service: Arc<S>,
+    address: SocketAddr,
+    identity: identity::Identity,
+) -> io::Result<Server> {
     if !private(address.ip()) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let (config, peer) = identity.server()?;
+    let (config, peer) = identity.server(S::PROFILE)?;
     let listener = TcpListener::bind(address)?;
     listener.set_nonblocking(true)?;
     let mut server = Server {
@@ -161,7 +232,7 @@ pub fn serve_node<W: Worker + Send + Sync + 'static>(
     };
     let endpoint = Arc::new(Endpoint {
         listener,
-        node,
+        service,
         config,
         peer,
     });

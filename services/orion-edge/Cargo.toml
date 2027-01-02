@@ -45,8 +45,3 @@ path = "../../tests/performance/exec-dispatch/dispatch.rs"
 name = "remote"
 path = "../../tests/integration/edge-node/remote.rs"
 required-features = ["dev-remote"]
-
-[[example]]
-name = "cross-host-client"
-path = "../../tests/integration/edge-node/cross_host.rs"
-required-features = ["dev-remote"]
