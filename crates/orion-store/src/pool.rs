@@ -4,6 +4,16 @@ use orion_errors::{Code, Result};
 use postgres::Client;
 use std::sync::{Mutex, TryLockError};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Application,
+    Scheduler,
+    #[cfg(feature = "dev-model")]
+    Publisher,
+    #[cfg(feature = "dev-model")]
+    Retention,
+}
+
 /// A small, fixed set of dedicated blocking connections. The caller selects
 /// transport and credentials. Saturation never queues an unbounded request.
 pub struct Pool {
@@ -13,15 +23,31 @@ pub struct Pool {
 
 impl Pool {
     pub fn new(clients: Vec<Client>) -> Result<Self> {
-        Self::open(clients, false)
+        Self::open(clients, Role::Application)
     }
 
     /// Dedicated scheduler sessions. Never grant these privileges to API workers.
     pub fn scheduler(clients: Vec<Client>) -> Result<Self> {
-        Self::open(clients, true)
+        Self::open(clients, Role::Scheduler)
     }
 
-    fn open(mut clients: Vec<Client>, scheduler: bool) -> Result<Self> {
+    /// The private catalog login can publish but cannot release pins or
+    /// collect an envelope. A separate login handles retention.
+    #[cfg(feature = "dev-model")]
+    pub fn publisher(clients: Vec<Client>) -> Result<Self> {
+        Self::open(clients, Role::Publisher)
+    }
+    #[cfg(feature = "dev-model")]
+    pub fn retention(clients: Vec<Client>) -> Result<Self> {
+        Self::open(clients, Role::Retention)
+    }
+
+    fn open(mut clients: Vec<Client>, role: Role) -> Result<Self> {
+        let scheduler = role == Role::Scheduler;
+        #[cfg(feature = "dev-model")]
+        let (publisher, retention) = (role == Role::Publisher, role == Role::Retention);
+        #[cfg(not(feature = "dev-model"))]
+        let (publisher, retention) = (false, false);
         if !(1..=32).contains(&clients.len()) {
             return Err(Code::InvalidArgument);
         }
@@ -34,7 +60,10 @@ impl Pool {
                 .map_err(database)?;
             crate::migration::check(client)?;
             let ok: bool = client
-                .query_one(include_str!("role.sql"), &[&scheduler])
+                .query_one(
+                    include_str!("role.sql"),
+                    &[&scheduler, &publisher, &retention],
+                )
                 .map_err(database)?
                 .try_get(0)
                 .map_err(database)?;

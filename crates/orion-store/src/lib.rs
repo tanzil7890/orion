@@ -1,5 +1,7 @@
 //! Transactional metadata adapter. Its caller supplies an authenticated scope.
 //! No network execution or VM commands are issued under a database lock.
+#[cfg(feature = "dev-model")]
+pub mod catalog;
 mod idempotency;
 mod leases;
 mod migration;

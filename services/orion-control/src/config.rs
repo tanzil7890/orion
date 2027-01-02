@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, net::SocketAddrV4};
 pub struct Config {
     #[cfg(feature = "dev-postgres")]
     pub database: Option<postgres::Config>,
+    #[cfg(feature = "dev-postgres")]
+    pub catalog: Option<orion_control::catalog::CatalogKey>,
     #[cfg(all(target_os = "linux", feature = "dev-flash"))]
     pub flash: Option<bool>,
     pub address: SocketAddrV4,
@@ -12,6 +14,10 @@ pub struct Config {
     pub principal: Principal,
 }
 pub fn load() -> Result<Config, &'static str> {
+    parse(settings()?)
+}
+
+fn settings() -> Result<BTreeMap<String, String>, &'static str> {
     let mut env = BTreeMap::new();
     for (k, v) in std::env::vars_os() {
         if k.as_encoded_bytes().starts_with(b"ORION__") {
@@ -21,8 +27,44 @@ pub fn load() -> Result<Config, &'static str> {
             );
         }
     }
-    parse(env)
+    Ok(env)
 }
+
+/// No HTTP token or signing key is accepted by the offline collector.
+/// Its private peer-authenticated login has no sandbox access.
+#[cfg(feature = "dev-postgres")]
+pub fn collect() -> Result<(), &'static str> {
+    let mut env = settings()?;
+    if env.remove("ORION__ENVIRONMENT").as_deref() != Some("development") {
+        return Err("development environment required");
+    }
+    let scope = Scope {
+        org: env
+            .remove("ORION__CONTROL__ORG_ID")
+            .ok_or("missing organization")?
+            .parse()
+            .map_err(|_| "invalid organization")?,
+        project: env
+            .remove("ORION__CONTROL__PROJECT_ID")
+            .ok_or("missing project")?
+            .parse()
+            .map_err(|_| "invalid project")?,
+    };
+    let db = crate::persistent::database(&mut env)?;
+    if !env.is_empty() {
+        return Err("unknown Orion setting");
+    }
+    let client = db
+        .connect(postgres::NoTls)
+        .map_err(|_| "private database unavailable")?;
+    let pool = orion_store::Pool::retention(vec![client]).map_err(|_| "retention role required")?;
+    let collected = pool
+        .transaction(scope, |r| r.collect_templates())
+        .map_err(|code| code.message())?;
+    println!("{}", serde_json::json!({"collected":collected}));
+    Ok(())
+}
+
 fn parse(mut env: BTreeMap<String, String>) -> Result<Config, &'static str> {
     if env.remove("ORION__ENVIRONMENT").as_deref() != Some("development") {
         return Err("development environment required");
@@ -63,6 +105,14 @@ fn parse(mut env: BTreeMap<String, String>) -> Result<Config, &'static str> {
     } else {
         (OrganizationId::generate(), None)
     };
+    #[cfg(feature = "dev-postgres")]
+    let catalog = if database.is_some() {
+        env.remove("ORION__CONTROL__CATALOG_KEY")
+            .map(|value| orion_control::catalog::CatalogKey::parse(&value))
+            .transpose()?
+    } else {
+        None
+    };
     #[cfg(not(feature = "dev-postgres"))]
     let org = OrganizationId::generate();
     match runtime.as_deref() {
@@ -85,6 +135,8 @@ fn parse(mut env: BTreeMap<String, String>) -> Result<Config, &'static str> {
     Ok(Config {
         #[cfg(feature = "dev-postgres")]
         database,
+        #[cfg(feature = "dev-postgres")]
+        catalog,
         #[cfg(all(target_os = "linux", feature = "dev-flash"))]
         flash,
         address,

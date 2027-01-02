@@ -14,6 +14,8 @@ enum Command {
     Version,
     #[cfg(feature = "dev-fake")]
     Serve,
+    #[cfg(feature = "dev-postgres")]
+    Collect,
 }
 #[derive(Debug, PartialEq)]
 struct UsageError;
@@ -23,6 +25,8 @@ fn parse(args: &[String]) -> Result<Command, UsageError> {
         [arg] if arg == "--version" => Ok(Command::Version),
         #[cfg(feature = "dev-fake")]
         [arg] if arg == "serve" => Ok(Command::Serve),
+        #[cfg(feature = "dev-postgres")]
+        [arg] if arg == "collect-templates" => Ok(Command::Collect),
         _ => Err(UsageError),
     }
 }
@@ -35,6 +39,14 @@ fn main() -> ExitCode {
         }
         #[cfg(feature = "dev-fake")]
         Ok(Command::Serve) => match config::load().and_then(bootstrap::serve) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(reason) => {
+                eprintln!("orion-control: {reason}");
+                ExitCode::FAILURE
+            }
+        },
+        #[cfg(feature = "dev-postgres")]
+        Ok(Command::Collect) => match config::collect() {
             Ok(()) => ExitCode::SUCCESS,
             Err(reason) => {
                 eprintln!("orion-control: {reason}");

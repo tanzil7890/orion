@@ -12,6 +12,7 @@ const STEPS: &[&str] = &[
     include_str!("../../../migrations/control/0005_node_authority.sql"),
     include_str!("../../../migrations/control/0006_sandbox_pages.sql"),
     include_str!("../../../migrations/control/0007_managed_checkpoints.sql"),
+    include_str!("../../../migrations/control/0008_template_catalog.sql"),
 ];
 pub const LATEST: usize = STEPS.len();
 

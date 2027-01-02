@@ -119,6 +119,8 @@ jobs:
           cargo build --locked -p image-inspector
           cargo build --locked -p orion-node --features dev-template --example admit-template
           bash deploy/images/builder/qualify.sh
+      - name: Qualify signed publication, pinned KVM activation and revocation
+        run: python3 tools/postgres.py catalog
       - name: Prepare the disposable second Linux kernel for the private edge
         if: runner.environment == 'github-hosted'
         run: |

@@ -57,9 +57,13 @@ async fn serve_with<B: Backend + 'static>(
     #[cfg(feature = "dev-postgres")]
     let database = match &config.database {
         Some(db) => Some(
-            crate::persistent::Worker::open(db.clone(), config.principal.scope)
-                .await
-                .map_err(|_| "PostgreSQL model unavailable")?,
+            crate::persistent::Worker::open(
+                db.clone(),
+                config.principal.scope,
+                config.catalog.is_some(),
+            )
+            .await
+            .map_err(|_| "PostgreSQL model unavailable")?,
         ),
         None => None,
     };

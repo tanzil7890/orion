@@ -34,7 +34,7 @@ run_worker() {
     -p ProtectHome=yes -p ProtectSystem=strict -p ProtectControlGroups=strict -p ProtectProc=invisible \
     -p ProtectKernelModules=yes -p ProtectKernelTunables=yes -p ProtectKernelLogs=yes \
     -p RestrictSUIDSGID=yes -p RestrictNamespaces=yes -p RestrictAddressFamilies=AF_UNIX \
-    -p SystemCallArchitectures=native -p SystemCallFilter=@system-service -p LimitCORE=0 \
+    -p SystemCallArchitectures=native -p SystemCallFilter=@system-service -p LimitCORE=0 -p LimitFSIZE=16384 \
     -p MemoryMax=384M -p MemorySwapMax=0 -p TasksMax=8 -p CPUQuota=100% -p LimitNOFILE=64 \
     -p KillMode=control-group -p RuntimeMaxSec=20s -p TimeoutStopSec=2s \
     /builder "$@" </dev/null

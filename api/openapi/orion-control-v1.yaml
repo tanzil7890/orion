@@ -640,6 +640,274 @@
           }
         }
       }
+    },
+    "/v1/projects/{project_id}/images:build": {
+      "post": {
+        "operationId": "registerSignedBuild",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogRetry"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignedBuild"
+              }
+            }
+          }
+        },
+        "description": "Register a completed immutable build in the private PostgreSQL catalog. No command or URL is accepted. Requires a configured operator key. Use exact canonical signed JSON up to 16384 bytes."
+      }
+    },
+    "/v1/projects/{project_id}/images": {
+      "get": {
+        "operationId": "listImages",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped catalog metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/images/{image_id}": {
+      "get": {
+        "operationId": "getImage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogImage"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped catalog metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Image"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/templates": {
+      "post": {
+        "operationId": "createTemplateDraft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogRetry"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateDraft"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listTemplates",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped catalog metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/templates/{template_id}": {
+      "get": {
+        "operationId": "getTemplate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTemplate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/templates/{template_id}:test": {
+      "post": {
+        "operationId": "testTemplate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTemplate"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogRetry"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/templates/{template_id}:publish": {
+      "post": {
+        "operationId": "publishTemplate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTemplate"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogRetry"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/templates/{template_id}:deprecate": {
+      "post": {
+        "operationId": "deprecateTemplate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTemplate"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogRetry"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/templates/{template_id}:revoke": {
+      "post": {
+        "operationId": "revokeTemplate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogProject"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTemplate"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogRetry"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CatalogRevision"
+          },
+          "default": {
+            "$ref": "#/components/responses/CatalogError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1228,6 +1496,221 @@
             "default": 0,
             "minimum": -2147483648,
             "maximum": 2147483647
+          }
+        }
+      },
+      "TemplateDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      },
+      "CatalogRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "image_id",
+          "revision",
+          "snapshot",
+          "name",
+          "sequence",
+          "state",
+          "resource_version",
+          "retained"
+        ],
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "built",
+              "draft",
+              "testing",
+              "published",
+              "deprecated",
+              "revoked"
+            ]
+          },
+          "resource_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "retained": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Image": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "image_id",
+          "revisions"
+        ],
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogRevision"
+            },
+            "maxItems": 64
+          }
+        }
+      },
+      "ImageList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            },
+            "maxItems": 64
+          }
+        }
+      },
+      "TemplateList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogRevision"
+            },
+            "maxItems": 64
+          }
+        }
+      },
+      "SignedBuild": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "manifest",
+          "signature"
+        ],
+        "properties": {
+          "manifest": {
+            "type": "object",
+            "description": "Strict v1 Flash manifest accepted by orion-image. Send the exact signed envelope bytes."
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          }
+        }
+      }
+    },
+    "parameters": {
+      "CatalogProject": {
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "CatalogRetry": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{16,128}$"
+        }
+      },
+      "CatalogVersion": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"[1-9][0-9]*\"$"
+        }
+      },
+      "CatalogImage": {
+        "name": "image_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "CatalogTemplate": {
+        "name": "template_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "responses": {
+      "CatalogRevision": {
+        "description": "Current scoped revision metadata",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CatalogRevision"
+            }
+          }
+        },
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CatalogError": {
+        "description": "Request failed",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
           }
         }
       }

@@ -65,3 +65,8 @@ pub struct FlashCall {
     #[serde(default)]
     pub arg: i32,
 }
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct TemplateDraft {
+    pub revision: String,
+}

@@ -740,6 +740,7 @@ dependencies = [
  "orion-domain",
  "orion-errors",
  "orion-eventing",
+ "orion-image",
  "orion-node",
  "orion-placement",
  "orion-policy",
@@ -1016,6 +1017,7 @@ name = "orion-store"
 version = "0.1.0-dev"
 dependencies = [
  "orion-application",
+ "orion-artifacts",
  "orion-domain",
  "orion-errors",
  "orion-eventing",
