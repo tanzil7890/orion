@@ -110,7 +110,8 @@ impl<B: Backend> Service for Gateway<B> {
             return Ok(());
         }
         stream.sock.deadline = ready + Duration::from_secs(4);
-        write_frame(&mut *stream, &client_reply(self, request))?;
+        let response = client_reply(self, request, stream.sock.deadline);
+        write_frame(&mut *stream, &response)?;
         stream.conn.send_close_notify();
         stream.flush()
     }

@@ -100,12 +100,15 @@ impl Sessions {
         let instance = session.instance.clone();
         // A crash after publication leaves a tombstone, never a runnable job.
         #[cfg(all(feature = "dev-replay", unix))]
-        let persist_ms = {
+        let (persist_ms, callback) = {
             table.persist()?;
-            if table.journal.is_some() {
-                now.elapsed().as_millis() as u64
+            if let Some(journal) = &table.journal {
+                (
+                    now.elapsed().as_millis() as u64,
+                    Some(journal.callbacks.clone()),
+                )
             } else {
-                0
+                (0, None)
             }
         };
         drop(table);
@@ -132,6 +135,8 @@ impl Sessions {
             Job::Cancel => Completion::Cancellation(cancel(id)),
         };
         let mut table = self.0.lock().map_err(|_| Code::Unavailable)?;
+        #[cfg(all(feature = "dev-replay", unix))]
+        drop(callback);
         let now = Instant::now();
         let session = table
             .sessions

@@ -28,12 +28,15 @@ recent IDs and thirty-second tombstone retention. Admit a new durable
 UUIDv7 start only within the preceding ten seconds, with at most one
 second of future clock skew. Validate elapsed time across recovery.
 The node rechecks the signed directory, caller, assignment, live worker
-lease and policy on every replay. Require the same private cursor. Neither
-the journal nor a renewed credential can move output to a different grant.
+lease and policy on every replay. Require the same private cursor. A valid
+renewal for the same binding may continue a session. A changed principal
+or binding cannot inherit output.
 
 ## Consequences
 
-Only a quiescent stream registry can reload in place. The Linux qualification
+Only a quiescent stream registry can reload in place. Outstanding dispatch
+and cancellation callbacks block reload even if their session has already
+expired or reached a terminal state. The Linux qualification
 keeps the isolated worker alive. A separate process-loss test verifies
 persistence. Loss of the worker or its trusted assignment still blocks
 delivery. Assume same-boot clock continuity and trusted local storage.

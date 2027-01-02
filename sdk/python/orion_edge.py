@@ -70,12 +70,12 @@ def _socket_id(path, uid):
     return st.st_dev, st.st_ino
 
 
-def _read(sock, count, deadline):
+def _read(sock, count, deadline, eof="outcome_unknown"):
     data = bytearray()
     while len(data) < count:
         sock.settimeout(max(0, deadline - time.monotonic()))
         chunk = sock.recv(count - len(data))
-        _check(chunk, "outcome_unknown")
+        _check(chunk, eof)
         data.extend(chunk)
     return bytes(data)
 
@@ -247,7 +247,7 @@ class PrivateClient(_Calls):
                     _check(sock.selected_alpn_protocol() == "orion.exec.v1"
                            and sock.getpeercert(binary_form=True) == self._pin, "forbidden")
                     ready = b"orion.exec.v1 ready"
-                    _check(_read(sock, len(ready), deadline) == ready, "forbidden")
+                    _check(_read(sock, len(ready), deadline, "unavailable") == ready, "forbidden")
                     _check(time.monotonic() < deadline, "unavailable")
                     sock.settimeout(max(0, deadline - time.monotonic()))
                     sent = True

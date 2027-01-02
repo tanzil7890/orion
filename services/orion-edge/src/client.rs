@@ -7,9 +7,14 @@ use crate::{
 };
 use orion_errors::{Code, Result};
 use serde_json::{Value, json};
+use std::time::Instant;
 
-pub(crate) fn client_reply<B: Backend>(edge: &Gateway<B>, request: Result<Request>) -> Value {
-    match request.and_then(|request| edge.handle(PRINCIPAL, request)) {
+pub(crate) fn client_reply<B: Backend>(
+    edge: &Gateway<B>,
+    request: Result<Request>,
+    until: Instant,
+) -> Value {
+    match request.and_then(|request| edge.handle_until(PRINCIPAL, request, until)) {
         Ok(batch) => json!({"batch":batch}),
         Err(code) => {
             let retry = match code {

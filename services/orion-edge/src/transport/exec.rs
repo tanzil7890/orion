@@ -14,9 +14,10 @@ enum Admin {
 }
 
 fn serve_client(stream: UnixStream, edge: &Gateway<impl Backend>) -> io::Result<()> {
-    let mut channel = Channel::new(stream, Instant::now() + Duration::from_secs(4));
+    let until = Instant::now() + Duration::from_secs(4);
+    let mut channel = Channel::new(stream, until);
     let request = read_frame(&mut channel).map_err(|_| Code::InvalidArgument);
-    write_frame(channel, &client_reply(edge, request))
+    write_frame(channel, &client_reply(edge, request, until))
 }
 
 fn serve_admin(stream: UnixStream, edge: &Gateway<impl Backend>) -> io::Result<()> {

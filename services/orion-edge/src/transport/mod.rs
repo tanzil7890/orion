@@ -6,7 +6,7 @@ use crate::{
     Batch, Binding, Request,
     metrics::Metrics,
     node::{Node, Worker},
-    proxy::Backend,
+    proxy::{Backend, CALL},
 };
 use orion_domain::NodeId;
 use orion_errors::{Code, Result};
@@ -106,7 +106,7 @@ impl Pool {
         stream.set_nonblocking(false)?;
         Ok(stream)
     }
-    fn call(&self, b: &Binding, request: Hop, metrics: &Metrics) -> Result<Reply> {
+    fn call(&self, b: &Binding, request: Hop, metrics: &Metrics, until: Instant) -> Result<Reply> {
         if self.node != b.lease.node {
             return Err(Code::StaleFence);
         }
@@ -127,9 +127,12 @@ impl Pool {
             metrics.connections.fetch_add(1, Ordering::Relaxed);
             s
         };
+        if Instant::now() >= until {
+            return Err(Code::DeadlineExceeded);
+        }
         let mut channel = Channel::new(
             stream.try_clone().map_err(|_| Code::Unavailable)?,
-            Instant::now() + Duration::from_millis(3500),
+            until.min(Instant::now() + CALL),
         );
         // On any uncertain write or reply discard this connection. Only a
         // caller-provided resume cursor may recover an interrupted call.
@@ -142,13 +145,25 @@ impl Pool {
 
 impl Backend for Pool {
     fn lookup(&self, b: &Binding, metrics: &Metrics) -> Result<String> {
-        match self.call(b, Hop::Lookup(b.clone()), metrics)? {
+        self.lookup_until(b, metrics, Instant::now() + CALL)
+    }
+    fn lookup_until(&self, b: &Binding, metrics: &Metrics, until: Instant) -> Result<String> {
+        match self.call(b, Hop::Lookup(b.clone()), metrics, until)? {
             Reply::Record(result) => result,
             _ => Err(Code::OutcomeUnknown),
         }
     }
     fn forward(&self, b: &Binding, request: Request, metrics: &Metrics) -> Result<Batch> {
-        match self.call(b, Hop::Exec(request), metrics)? {
+        self.forward_until(b, request, metrics, Instant::now() + CALL)
+    }
+    fn forward_until(
+        &self,
+        b: &Binding,
+        request: Request,
+        metrics: &Metrics,
+        until: Instant,
+    ) -> Result<Batch> {
+        match self.call(b, Hop::Exec(request), metrics, until)? {
             Reply::Frames(result) => result,
             _ => Err(Code::OutcomeUnknown),
         }

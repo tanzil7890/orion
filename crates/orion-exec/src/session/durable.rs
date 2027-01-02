@@ -192,6 +192,9 @@ impl Image {
 }
 
 pub(super) struct Journal {
+    // A run or cancel callback can outlive its terminal or pruned session.
+    // Each holds a clone while outside the table lock.
+    pub(super) callbacks: Arc<()>,
     store: Storage,
     key: DataKey,
     anchor: (Stamp, Instant),
@@ -294,6 +297,7 @@ impl Sessions {
 
     fn open_journal(root: &Path, key: [u8; 32], create: bool) -> Result<Self> {
         let journal = Journal {
+            callbacks: Arc::new(()),
             key: DataKey::from_provider(Zeroizing::new(key))?,
             store: Storage::open(root, create)?,
             anchor: (Stamp::read()?, Instant::now()),
@@ -323,6 +327,9 @@ impl Sessions {
             return Err(Code::Conflict);
         }
         let journal = table.journal.as_mut().ok_or(Code::UnsupportedCapability)?;
+        if Arc::strong_count(&journal.callbacks) != 1 {
+            return Err(Code::Conflict);
+        }
         journal.check(Instant::now())?;
         journal.failed = true;
         let mut next = journal.load()?;

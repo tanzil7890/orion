@@ -18,8 +18,10 @@ until the peer has proved its identity and returned the protocol greeting.
 
 Use one bounded request per connection and the same gateway handler,
 route verification, quotas and error vocabulary as Unix. Allow one second
-each for handshake and frame input, then up to three further seconds for
-the reply. A lost reply never authorizes another start. Resume by cursor
+each for handshake and frame input. The reply deadline is four seconds
+from the ready greeting. Lookup and forwarding share at most 3.5 seconds
+within this deadline. A cold miss cannot renew the budget. A lost reply
+never authorizes another start. Resume by cursor
 under the original grant. There is no network administrative interface.
 The independent node repeats the scope, lease, fence and policy checks.
 

@@ -193,13 +193,16 @@ class Preview(unittest.TestCase):
             tls.verify_mode = ssl.CERT_REQUIRED
 
             def probe():
-                for mode in ("pin", "alpn", "ready", "valid"):
+                for mode in ("pin", "alpn", "ready", "disconnect", "valid"):
                     tls.set_alpn_protocols(["orion.route.v1" if mode == "alpn" else "orion.exec.v1"])
                     incoming, _ = listener.accept()
                     with incoming:
                         incoming.settimeout(3)
                         with tls.wrap_socket(incoming, server_side=True) as stream:
                             self.assertEqual(stream.getpeercert(True), (folder / "cert.der").read_bytes())
+                            if mode == "disconnect":
+                                stream.sendall(b"orion.exec")
+                                continue
                             if mode != "valid":
                                 if mode == "ready":
                                     stream.sendall(b"orion.exec.v1 bogus")
@@ -217,6 +220,9 @@ class Preview(unittest.TestCase):
                 for untrusted in (wrong_pin, client, client):
                     with self.assertRaisesRegex(EdgeError, "^forbidden$"):
                         untrusted.execute("read")
+                with self.assertRaisesRegex(EdgeError, "^unavailable$") as closed:
+                    client.execute("read")
+                self.assertIsNone(closed.exception.retry_after_ms)
                 with self.assertRaisesRegex(EdgeError, "^unavailable$") as err:
                     client.execute("read")
                 self.assertEqual(err.exception.retry_after_ms, 100)

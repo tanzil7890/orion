@@ -9,7 +9,7 @@ pub use server::{Server, serve_edge, serve_node};
 use crate::{
     Batch, Binding, Request,
     metrics::Metrics,
-    proxy::Backend,
+    proxy::{Backend, CALL},
     wire::{Hop, Reply},
 };
 use orion_domain::NodeId;
@@ -26,7 +26,6 @@ use std::{
 
 const CONNECTIONS: usize = 4;
 const HANDSHAKE: Duration = Duration::from_secs(1);
-const CALL: Duration = Duration::from_millis(3500);
 const IDLE: Duration = Duration::from_secs(5);
 const LIFETIME: Duration = Duration::from_secs(15);
 // A TLS 1.3 client can finish before the server accepts its certificate.
@@ -116,14 +115,16 @@ impl Remote {
         })
     }
 
-    fn connect(&self) -> io::Result<Connection> {
+    fn connect(&self, until: Instant) -> io::Result<Connection> {
         let start = Instant::now();
-        let socket = TcpStream::connect_timeout(&self.address, HANDSHAKE)?;
+        let deadline = until.min(start + HANDSHAKE);
+        let timeout = deadline
+            .checked_duration_since(start)
+            .filter(|duration| !duration.is_zero())
+            .ok_or(io::ErrorKind::TimedOut)?;
+        let socket = TcpStream::connect_timeout(&self.address, timeout)?;
         socket.set_nodelay(true)?;
-        let mut io = Timed {
-            socket,
-            deadline: start + HANDSHAKE,
-        };
+        let mut io = Timed { socket, deadline };
         let mut conn = ClientConnection::new(
             self.config.clone(),
             identity::ROUTE
@@ -147,11 +148,11 @@ impl Remote {
         })
     }
 
-    fn call(&self, b: &Binding, request: Hop, metrics: &Metrics) -> Result<Reply> {
+    fn call(&self, b: &Binding, request: Hop, metrics: &Metrics, until: Instant) -> Result<Reply> {
         if b.lease.node != self.node {
             return Err(Code::StaleFence);
         }
-        let deadline = Instant::now() + CALL;
+        let deadline = until.min(Instant::now() + CALL);
         let mut slot = self
             .pool
             .iter()
@@ -163,11 +164,14 @@ impl Remote {
                 existing
             }
             None => {
-                let new = self.connect().map_err(|_| Code::Unavailable)?;
+                let new = self.connect(deadline).map_err(|_| Code::Unavailable)?;
                 metrics.connections.fetch_add(1, Ordering::Relaxed);
                 new
             }
         };
+        if Instant::now() >= deadline {
+            return Err(Code::DeadlineExceeded);
+        }
         channel.stream.sock.deadline = deadline;
         // No retry or downgrade on a partial send, timeout or malformed reply.
         // Drop the entire TLS session. Only the caller can decide to resume.
@@ -192,13 +196,25 @@ impl Remote {
 
 impl Backend for Remote {
     fn lookup(&self, b: &Binding, metrics: &Metrics) -> Result<String> {
-        match self.call(b, Hop::Lookup(b.clone()), metrics)? {
+        self.lookup_until(b, metrics, Instant::now() + CALL)
+    }
+    fn lookup_until(&self, b: &Binding, metrics: &Metrics, until: Instant) -> Result<String> {
+        match self.call(b, Hop::Lookup(b.clone()), metrics, until)? {
             Reply::Record(result) => result,
             _ => Err(Code::OutcomeUnknown),
         }
     }
     fn forward(&self, b: &Binding, request: Request, metrics: &Metrics) -> Result<Batch> {
-        match self.call(b, Hop::Exec(request), metrics)? {
+        self.forward_until(b, request, metrics, Instant::now() + CALL)
+    }
+    fn forward_until(
+        &self,
+        b: &Binding,
+        request: Request,
+        metrics: &Metrics,
+        until: Instant,
+    ) -> Result<Batch> {
+        match self.call(b, Hop::Exec(request), metrics, until)? {
             Reply::Frames(result) => result,
             _ => Err(Code::OutcomeUnknown),
         }

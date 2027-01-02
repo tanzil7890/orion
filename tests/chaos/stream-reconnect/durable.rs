@@ -320,6 +320,50 @@ fn maximum_live_table_and_tombstones_fit_the_disk_bound() {
 }
 
 #[test]
+fn reload_waits_for_dispatch_even_after_cancellation_and_pruning() {
+    let tmp = directory();
+    let s = Sessions::initialize(tmp.path(), KEY).unwrap();
+    let f = start("increment", 256);
+    let (began, active) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            s.handle(
+                OWNER,
+                f.clone(),
+                3000,
+                move |_, _, _, _| {
+                    began.send(()).unwrap();
+                    blocked.recv_timeout(Duration::from_secs(3)).unwrap();
+                    Ok(success("1"))
+                },
+                |_| panic!(),
+            )
+        });
+        active.recv_timeout(Duration::from_secs(3)).unwrap();
+        let cancel = next(&f, 2, 0, Input::Cancel {});
+        let batch = s
+            .handle(OWNER, cancel, 3000, |_, _, _, _| panic!(), |_| Ok(()))
+            .unwrap();
+        assert_eq!(exit(&batch), Reason::Error(Code::Cancelled));
+        assert_eq!(s.reload(), Err(Code::Conflict));
+
+        s.0.lock()
+            .unwrap()
+            .sessions
+            .get_mut(&f.exec_id)
+            .unwrap()
+            .deadline = Instant::now() - Duration::from_secs(REPLAY_SECS);
+        s.sweep().unwrap();
+        assert!(s.0.lock().unwrap().sessions.is_empty());
+        assert_eq!(s.reload(), Err(Code::Conflict));
+        release.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), Err(Code::OutcomeUnknown));
+    });
+    s.reload().unwrap();
+}
+
+#[test]
 fn cancellation_receipt_and_ack_survive_multiple_reopens() {
     let tmp = directory();
     let root = tmp.path();
