@@ -95,6 +95,14 @@ test-mac: doctor-mac
     PATH="$PWD/.orion/bin:$PATH" just check production-check
     just flash-mac
     python3 tests/conformance/runtime/flash/test_apple_vm.py
+    just test-mac-http
+
+# Authenticated loopback access to a new hardware-backed Flash VM per call.
+flash-mac-serve:
+    python3 -u tests/conformance/runtime/flash/apple.py serve
+
+test-mac-http:
+    python3 -u tests/conformance/runtime/flash/test_apple_http.py --live
 
 # Modeled loopback API only. Hardware-backed guests use flash-mac.
 dev-mac:
