@@ -749,13 +749,17 @@ dependencies = [
 name = "orion-exec"
 version = "0.1.0-dev"
 dependencies = [
+ "orion-crypto",
  "orion-domain",
  "orion-errors",
  "orion-policy",
+ "rustix",
  "serde",
  "serde_json",
  "subtle",
  "tempfile",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]

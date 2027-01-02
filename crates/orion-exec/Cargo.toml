@@ -9,9 +9,14 @@ workspace = true
 
 [features]
 default = []
+dev-replay = ["streams", "dep:orion-crypto", "dep:rustix", "dep:uuid", "dep:zeroize"]
 streams = ["dep:orion-domain", "dep:subtle"]
 
 [dependencies]
+orion-crypto = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 orion-domain = { workspace = true, optional = true }
 subtle = { workspace = true, optional = true }
 orion-errors.workspace = true

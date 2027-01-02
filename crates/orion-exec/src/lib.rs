@@ -4,6 +4,11 @@ mod registry;
 #[cfg(target_os = "linux")]
 pub use registry::Registry;
 
+#[cfg(all(feature = "dev-replay", not(debug_assertions)))]
+compile_error!("Durable replay is unavailable in production builds");
+#[cfg(all(feature = "dev-replay", not(unix)))]
+compile_error!("Durable replay requires a private Unix directory");
+
 #[cfg(feature = "streams")]
 mod limits;
 #[cfg(feature = "streams")]

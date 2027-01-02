@@ -1,5 +1,8 @@
 //! The node owns replay state across edge replacements. Only metadata
-//! transitions hold the table lock. The isolated runner owns hard deadlines.
+//! transitions and optional durable publication hold the table lock. The
+//! isolated runner owns hard deadlines. Never wait for it under this lock.
+#[cfg(all(feature = "dev-replay", unix))]
+mod durable;
 use crate::{
     limits::*,
     replay::Replay,
@@ -21,6 +24,8 @@ pub struct Sessions(Mutex<Table>);
 struct Table {
     sessions: HashMap<RequestId, Session>,
     seen: HashMap<RequestId, Instant>,
+    #[cfg(all(feature = "dev-replay", unix))]
+    journal: Option<durable::Journal>,
 }
 
 struct Session {
@@ -45,6 +50,8 @@ enum Phase {
     Running,
     Cancelling(Option<Result<Output>>),
     Done,
+    #[cfg(all(feature = "dev-replay", unix))]
+    Interrupted,
 }
 
 enum Job {
@@ -81,15 +88,38 @@ impl Sessions {
         if budget_ms < MIN_TIMEOUT_MS {
             return Err(Code::DeadlineExceeded);
         }
+        #[cfg(all(feature = "dev-replay", unix))]
+        table.prepare(now)?;
         let session = table.open(owner, &frame, now, budget_ms)?;
         let Some(job) = session.receive(frame, now, budget_ms)? else {
-            return Ok(session.batch(id));
+            let batch = session.batch(id);
+            #[cfg(all(feature = "dev-replay", unix))]
+            table.persist_reply(id)?;
+            return Ok(batch);
         };
         let instance = session.instance.clone();
+        // A crash after publication leaves a tombstone, never a runnable job.
+        #[cfg(all(feature = "dev-replay", unix))]
+        let persist_ms = {
+            table.persist()?;
+            if table.journal.is_some() {
+                now.elapsed().as_millis() as u64
+            } else {
+                0
+            }
+        };
         drop(table);
         let result = match job {
             Job::Run(component, limit, ms) => {
-                let output = run(id, component, limit, ms).and_then(|out| {
+                // Charge intent persistence time to the original call budget.
+                #[cfg(all(feature = "dev-replay", unix))]
+                let ms = ms.saturating_sub(persist_ms);
+                let output = if ms < MIN_TIMEOUT_MS {
+                    Err(Code::DeadlineExceeded)
+                } else {
+                    run(id, component, limit, ms)
+                }
+                .and_then(|out| {
                     if out.stdout.len().saturating_add(out.stderr.len()) > limit
                         || !(0..=1).contains(&out.exit_code)
                     {
@@ -109,7 +139,10 @@ impl Sessions {
             .filter(|s| Arc::ptr_eq(&s.instance, &instance) && s.retained(now))
             .ok_or(Code::OutcomeUnknown)?;
         session.complete(result, now)?;
-        Ok(session.batch(id))
+        let batch = session.batch(id);
+        #[cfg(all(feature = "dev-replay", unix))]
+        table.persist_reply(id)?;
+        Ok(batch)
     }
 }
 
@@ -145,6 +178,10 @@ impl Table {
             if self.sessions.len() >= MAX_SESSIONS || self.seen.len() >= MAX_HISTORY {
                 return Err(Code::ResourceExhausted);
             }
+            #[cfg(all(feature = "dev-replay", unix))]
+            if self.journal.is_some() {
+                durable::fresh(id)?;
+            }
             self.seen
                 .insert(id, now + Duration::from_secs(HISTORY_SECS));
             self.sessions.insert(
@@ -169,6 +206,10 @@ impl Table {
         if s.owner != owner || !bool::from(s.token.as_bytes().ct_eq(frame.resume_token.as_bytes()))
         {
             return Err(Code::Forbidden);
+        }
+        #[cfg(all(feature = "dev-replay", unix))]
+        if matches!(s.phase, Phase::Interrupted) {
+            return Err(Code::OutcomeUnknown);
         }
         Ok(s)
     }
