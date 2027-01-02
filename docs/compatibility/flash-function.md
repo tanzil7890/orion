@@ -8,7 +8,7 @@ The default development server still uses the original lifecycle model.
 
 For local function development on an M3 or other ARM64 Mac, use the
 [Apple Silicon guide](flash-apple.md). It covers the native developer
-host, image checks and the separate physical VM test.
+host, image checks, authenticated development HTTP and physical VM tests.
 
 ## Reproduce the qualification
 

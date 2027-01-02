@@ -58,3 +58,32 @@ for forbidden in ("orion-control", "orion-store", "postgres v", "orion-node", "o
                   "orion-runtime-fake", "orion-broker"):
     if forbidden in tree:
         raise SystemExit(f"Control or execution dependency {forbidden} linked into edge")
+
+# These switches have distinct trust boundaries. Check each independently
+# so another feature's compile error cannot appear to enforce this one.
+for package, feature, expected in [
+    ("orion-edge", "dev-remote", "Edge qualification is unavailable in production builds"),
+    ("orion-exec", "dev-replay", "Durable replay is unavailable in production builds"),
+    ("orion-edge", "dev-replay", "Durable replay is unavailable in production builds"),
+]:
+    check = subprocess.run(
+        ["cargo", "check", "--locked", "--release", "-p", package, "--features", feature],
+        text=True, capture_output=True)
+    if check.returncode == 0 or expected not in check.stderr:
+        raise SystemExit(f"Missing or inconclusive production exclusion for {package}/{feature}")
+
+# Exercise the actual default binaries as well as inspecting the Cargo graph.
+# Never supply a routable target or credentials to a release refusal probe.
+subprocess.run(["cargo", "build", "--locked", "--release", "-p", "orion-edge",
+                "-p", "orion-control"], check=True)
+for binary, args, expected in [
+    ("orion-control", ["serve"], "Usage: orion-control --version"),
+    ("orion-edge", ["qualify"], "Orion Edge requires the isolated Linux development profile"),
+    ("orion-edge", ["qualify-remote", "127.0.0.1:9443"],
+     "Orion Edge requires the isolated Linux development profile"),
+]:
+    refused = subprocess.run([f"target/release/{binary}", *args], env={}, capture_output=True,
+                             text=True, timeout=3)
+    if refused.returncode == 0 or refused.stdout or refused.stderr.strip() != expected:
+        raise SystemExit(f"Unqualified service mode in {binary}")
+print("PASS release binaries refused local development and remote serving modes")

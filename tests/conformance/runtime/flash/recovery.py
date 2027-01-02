@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import resource
+import runpy
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -90,11 +92,15 @@ def qualify(api):
         endpoint.parent.mkdir()
         os.chown(endpoint.parent, uid, gid)
         endpoint.parent.chmod(0o2750)
+    hosts = runpy.run_path("tests/integration/edge-node/private_hosts.py")
     assert not Path("/var/lib/orion-activation").exists()
+    assert not Path("/var/lib/orion-replay").exists()
     (api.SYSTEM / (api.API + ".d") / "lease.conf").write_text(
         "[Service]\nEnvironmentFile=\nExecStart=\n"
         f"ExecStart={api.CONFIG}/flash-recovery-node\n"
-        "StateDirectory=orion-activation\nStateDirectoryMode=0700\n"
+        "NetworkNamespacePath=/run/netns/orion-private-node\n"
+        "IPAddressAllow=10.77.0.2/32\nEnvironment=ORION_QUALIFY_ROUTE_LISTEN=10.77.0.1:9443\n"
+        "StateDirectory=orion-activation orion-replay\nStateDirectoryMode=0700\n"
         "ReadWritePaths=/run/orion-managed /run/orion-route\n")
     ctl("daemon-reload")
 
@@ -126,10 +132,16 @@ def qualify(api):
     def halt():
         ctl("stop", api.A, api.API)
 
+    initialize = api.CONFIG / "replay.initialize"
+    replay_key = api.CONFIG / "replay.key"
     public = api.CONFIG / "edge.json"
     agent, controller = api.CONFIG / "agent.json", api.CONFIG / "controller.json"
     try:
-        with database() as (env, stop_db, start_db):
+        with hosts["network"](api), database() as (env, stop_db, start_db):
+            initialize.touch(mode=0o400, exist_ok=False)
+            replay_key.touch(mode=0o400, exist_ok=False)
+            replay_key.write_bytes(secrets.token_bytes(32))
+            os.chown(replay_key, 60970, 60970)
             configs = json.loads(child(OWNER, control, "provision", api.PROJECT,
                                        env=dict(env, ORION_TEST_PG_USER="orion_pg")))
             public.touch(mode=0o444, exist_ok=False)
@@ -147,6 +159,7 @@ def qualify(api):
                 return json.loads(result) if result else None
 
             boot()
+            initialize.unlink()
             first = stage("start", 42)
             stop_db()
             stage("offline", data=first)
@@ -162,12 +175,19 @@ def qualify(api):
             assert sum(hot["edge"]["auth"]) >= 7 and sum(hot["node"]["dispatch"]) >= 4
             assert client("drained", token)
             ctl("stop", SERVICE)
+            image = Path("/var/lib/orion-replay/replay.v1")
+            sealed = image.read_bytes()
+            assert image.stat().st_mode & 0o777 == 0o600
+            assert all(v.encode() not in sealed for v in (first[1], token, pending[0]["resume_token"]))
+            stage("reload")
             start_edge()
             assert client("finish", token, pending)
             cold = stage("stats")
             assert cold["edge"]["misses"] == 1 and cold["edge"]["connections"] == 1
             assert cold["edge"]["reuses"] >= 2 and sum(cold["node"]["dispatch"]) >= 6
             assert sum(cold["edge"]["dispatch"]) == 3
+            assert sum(cold["node"]["dispatch"]) == sum(hot["node"]["dispatch"]) + 2
+            print("PASS encrypted replay recovered after the node discarded its stream table")
             print("ORION_EDGE_METRICS", json.dumps({"pushed": hot, "replacement": cold}))
             print("PASS private edge streamed KVM output without PostgreSQL or the controller")
             print("PASS drain, one cold lookup, ordered reconnect and unchanged VM identity")
@@ -184,14 +204,29 @@ def qualify(api):
             authority = register.read_bytes()
             stop_db()
             start_db()
-            boot()
-            time.sleep(3.2)
-            second = stage("resume", 42, checkpoint)
-            assert not ready.exists() and register.read_bytes() != authority
-            print("PASS durable handoff survived PostgreSQL, broker, node and controller restarts")
-            time.sleep(3.2)
-            token = stage("grant", data=second)
-            assert client("fresh", token, second[1])
+            # Warm an independent OS before issuing the short-lived credential.
+            with hosts["boot"](api.CONFIG) as peer:
+                boot()
+                time.sleep(3.2)
+                second = stage("resume", 42, checkpoint)
+                assert not ready.exists() and register.read_bytes() != authority
+                print("PASS durable handoff survived PostgreSQL, broker, node and controller restarts")
+                time.sleep(3.2)
+                token = stage("grant", data=second)
+                assert client("fresh", token, second[1])
+                stop_db()
+                pending = client("begin", token, second[1])
+                before = stage("stats")["node"]
+                stage("reload")
+                # RTC initialization on the second kernel has whole-second
+                # resolution. Spend part of the grant, never extend its expiry.
+                time.sleep(1.1)
+                hosts["resume"](peer, token, pending)
+                after = stage("stats")["node"]
+                assert sum(after["total"]) == sum(before["total"]) + 3
+                assert sum(after["dispatch"]) == sum(before["dispatch"]) + 2
+                print("PASS private cross-kernel mTLS replay and two KVM reads without PostgreSQL")
+                start_db()
             stage("stop", 42, [first, second])
             assert client("revoked", token)
             print("PASS revoked edge grants refused on hibernate and stop across generation change")
@@ -221,6 +256,8 @@ def qualify(api):
         raise
     finally:
         ctl("stop", SERVICE, api.A, api.API, api.BROKER, check=False)
+        replay_key.unlink(missing_ok=True)
+        initialize.unlink(missing_ok=True)
         public.unlink(missing_ok=True)
         agent.unlink(missing_ok=True)
         controller.unlink(missing_ok=True)

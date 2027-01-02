@@ -187,3 +187,53 @@ Cached dependency preparation took 342.8 ms, guest build and validation
 321.3 ms, host tests and build 311.5 ms and signing and verification
 56.4 ms, each measured once outside the VM samples. The maximum worker
 duration includes an observed 235.5 ms outlier. Its cause is unknown.
+
+## Native HTTP follow-up
+
+On January 2, 2027 UTC, the same M3 and OS ran the code at
+[`703225c`](https://github.com/tanzil7890/orion/commit/703225c0e88a36c5e431963fd94f66ab38a97afa)
+with local documentation changes only. Python 3.12.8 used
+`http.client.HTTPConnection` to send the [41-byte doubling module](../compatibility/flash-apple.md#4-run-the-native-loopback-http-api)
+to the authenticated listener. After the required guest self-test,
+300 sequential POSTs each opened a TCP connection and ran a fresh
+hardware VM. Each returned HTTP 200 and 42 for 21. No retries or discarded
+samples. A monotonic clock measured each call from before creating the
+connection through reading the complete response body. There was no
+parallel load generator.
+
+| End-to-end time | n | Min | Mean | Median | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Loopback POST (ms) | 300 | 5.686 | 7.034 | 6.834 | 8.300 | 13.061 | 24.398 |
+
+Before the listener started, cached dependency preparation took 333.7 ms,
+guest build and validation 297.2 ms, host tests and build 267.8 ms and
+signing and verification 38.6 ms. The HTTP path reuses a private signed
+executable and retains no VM between requests.
+
+A separate `just benchmark-mac 300` run completed 300 signed VM lifetimes
+and 30,000 warm Wasm calls without failures. It includes the full
+verification sequence in each worker. The following timings use the
+same definitions as above and exclude HTTP. Times are in microseconds
+unless labeled. Warm call percentiles do not describe fresh HTTP requests.
+
+| Stage | n | Min | Mean | Median | p95 | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create | 300 | 776.500 | 1,070.982 | 846.083 | 1,595.375 | 6,978.292 | 13,378.417 |
+| Seed guest | 300 | 38.334 | 53.333 | 43.562 | 99.500 | 203.541 | 381.167 |
+| First counter read | 300 | 11.000 | 13.208 | 12.000 | 17.083 | 31.541 | 85.000 |
+| Snapshot | 300 | 62.333 | 76.357 | 67.125 | 112.667 | 175.583 | 889.334 |
+| Restore | 300 | 15.333 | 21.395 | 17.834 | 28.042 | 82.500 | 335.417 |
+| Refresh identity | 300 | 53.333 | 76.869 | 60.459 | 101.417 | 347.291 | 1,082.250 |
+| First Wasm | 300 | 55.084 | 71.043 | 63.604 | 95.709 | 164.667 | 396.917 |
+| Release through exit | 300 | 348.916 | 475.830 | 408.354 | 768.834 | 1,249.584 | 4,835.459 |
+| Complete worker | 300 | 6,824.084 | 9,108.241 | 7,332.958 | 11,867.084 | 33,450.666 | 202,670.958 |
+| Worker CPU time | 300 | 5,245.000 | 6,170.027 | 5,612.000 | 8,880.000 | 13,529.000 | 13,857.000 |
+| CPU (% of one core) | 300 | 6.680 | 75.300 | 76.680 | 78.040 | 81.000 | 81.840 |
+| Peak worker RSS (MiB) | 300 | 14.078 | 14.160 | 14.156 | 14.203 | 14.219 | 14.359 |
+| Warm Wasm | 30,000 | 12.125 | 13.406 | 12.709 | 15.291 | 20.333 | 230.750 |
+
+Cached preparation, guest build, host tests and build, and signing took
+131.8, 104.0, 208.8 and 52.6 ms respectively. The full worker reached
+202.7 ms once. The cause was not established. Keep the one-use worker
+boundary when investigating startup and teardown costs. These local
+measurements establish no public service or Linux latency guarantee.

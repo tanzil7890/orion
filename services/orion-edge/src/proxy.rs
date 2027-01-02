@@ -12,14 +12,31 @@ use std::{
         Mutex,
         atomic::{AtomicU64, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
+
+pub(crate) const CALL: Duration = Duration::from_millis(3500);
 
 /// Connection acquisition and all I/O must be bounded by the transport.
 /// Lookup returns a signed directory record, never an endpoint supplied by a client.
 pub trait Backend {
     fn lookup(&self, binding: &Binding, metrics: &Metrics) -> Result<String>;
     fn forward(&self, binding: &Binding, request: Request, metrics: &Metrics) -> Result<Batch>;
+
+    // In-process backends have no transport timeout to configure. Both
+    // socket adapters carry the same absolute deadline through every I/O.
+    fn lookup_until(&self, b: &Binding, metrics: &Metrics, _until: Instant) -> Result<String> {
+        self.lookup(b, metrics)
+    }
+    fn forward_until(
+        &self,
+        b: &Binding,
+        request: Request,
+        metrics: &Metrics,
+        _until: Instant,
+    ) -> Result<Batch> {
+        self.forward(b, request, metrics)
+    }
 }
 
 pub struct Gateway<B> {
@@ -68,7 +85,7 @@ impl<B: Backend> Gateway<B> {
             .map_err(|_| Code::Unavailable)?
             .resolve(b, now_ms()?)
     }
-    fn resolve(&self, b: &Binding) -> Result<u64> {
+    fn resolve(&self, b: &Binding, until: Instant) -> Result<u64> {
         match self.cached(b) {
             Err(Code::NotFound) => {}
             result => return result,
@@ -81,13 +98,18 @@ impl<B: Backend> Gateway<B> {
             result => return result,
         }
         self.metrics.misses.fetch_add(1, Ordering::Relaxed);
-        let signed = self.backend.lookup(b, &self.metrics)?;
+        let signed = self.backend.lookup_until(b, &self.metrics, until)?;
         self.apply(signed)?;
         self.cached(b)
     }
     pub fn handle(&self, subject: &str, request: Request) -> Result<Batch> {
+        self.handle_until(subject, request, Instant::now() + CALL)
+    }
+    /// A cold lookup spends the same budget as forwarding. No new dispatch
+    /// after the ingress deadline, even if the grant is still valid.
+    pub fn handle_until(&self, subject: &str, request: Request, until: Instant) -> Result<Batch> {
         let start = Instant::now();
-        let result = self.route(subject, request);
+        let result = self.route(subject, request, until.min(start + CALL));
         self.metrics.total.record(start);
         result
     }
@@ -98,7 +120,7 @@ impl<B: Backend> Gateway<B> {
         }
         Ok(())
     }
-    fn route(&self, subject: &str, request: Request) -> Result<Batch> {
+    fn route(&self, subject: &str, request: Request, until: Instant) -> Result<Batch> {
         let start = Instant::now();
         let now = now_ms()?;
         let claims = authorize(&self.keys, &self.region, subject, &request.token, now);
@@ -113,7 +135,10 @@ impl<B: Backend> Gateway<B> {
             .admit(&claims, opening, now_ms()?)?;
         let b = &claims.binding;
         let start = Instant::now();
-        let resolved = self.resolve(b);
+        if start >= until {
+            return Err(Code::DeadlineExceeded);
+        }
+        let resolved = self.resolve(b, until);
         self.metrics.directory.record(start);
         let end = resolved?.min(claims.expires_ms);
         if now_ms()? >= end {
@@ -123,10 +148,13 @@ impl<B: Backend> Gateway<B> {
         self.admitting(opening)?;
         let id = request.frame.exec_id;
         let start = Instant::now();
-        let result = self.backend.forward(b, request, &self.metrics);
+        if start >= until {
+            return Err(Code::DeadlineExceeded);
+        }
+        let result = self.backend.forward_until(b, request, &self.metrics, until);
         self.metrics.dispatch.record(start);
         let batch = result?;
-        if batch.exec_id != id || batch.version != 1 {
+        if Instant::now() >= until || batch.exec_id != id || batch.version != 1 {
             return Err(Code::OutcomeUnknown);
         }
         // An urgent revocation can arrive while the worker is running.

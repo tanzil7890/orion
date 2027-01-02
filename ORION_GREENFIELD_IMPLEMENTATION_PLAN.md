@@ -21,7 +21,7 @@
 | 4.1 · Apple Silicon | Complete for local development on the tested M3 | [Physical run and timings](docs/benchmarks/flash-apple.md) · [Mac instructions](docs/compatibility/flash-apple.md) |
 | 5 · Local CAS and durable snapshots | Complete for same-host Linux Flash v2 development | [Signed format and storage tests](docs/architecture/snapshot-format-v1.md) · [recovery limits](docs/operations/snapshot-corruption.md) |
 | 6 · Persistent control plane | Complete for one-region development with same-node Linux Flash v2 recovery | [Database tests and next package](docs/development/implementation-status.md#milestone-6-handoff) |
-| 7 · Regional edge | Complete for private same-host Linux Flash v2 development | [Execution path](docs/architecture/data-plane-routing.md) · [qualification](docs/development/implementation-status.md#milestone-7-handoff) |
+| 7 · Regional edge | Verified for private Linux Flash v2, including a second edge kernel and local terminal replay | [Execution path](docs/architecture/data-plane-routing.md) · [qualification](docs/development/implementation-status.md#milestone-7-handoff) |
 | 8–15 · Images through general availability | Pending | Production recovery, storage, workloads and service-level objectives remain open |
 
 The [implementation tracker](docs/development/implementation-status.md) lists
@@ -72,7 +72,7 @@ For each milestone:
 
 ## 0.3 Start here: the first empty-repository commit
 
-**Assumptions.** Orion is a new Rust-first product. Linux x86-64 with KVM is the initial production execution target. Both macOS and Linux support the modeled API. Section 22.1 covers the separate native Flash development command for Apple Silicon. The developer-facing API is HTTP/JSON, with a typed internal RPC and bounded streaming transport. PostgreSQL and S3-compatible object storage are later production dependencies, not prerequisites for the first commit. These are design decisions, not existing code or mandatory cloud-vendor choices. Do not assume an external proprietary platform, clone a competitor's codebase, or implement a custom hypervisor. Upstream open-source runtime libraries and audited components may be integrated at pinned revisions, subject to license and security review.
+**Assumptions.** Orion is a new Rust-first product. Linux x86-64 with KVM is the initial production execution target. Both macOS and Linux support the modeled API. Section 22.1 covers native Flash CLI and loopback HTTP on Apple Silicon. The developer-facing API is HTTP/JSON, with a typed internal RPC and bounded streaming transport. PostgreSQL and S3-compatible object storage are later production dependencies, not prerequisites for the first commit. These are design decisions, not existing code or mandatory cloud-vendor choices. Do not assume an external proprietary platform, clone a competitor's codebase, or implement a custom hypervisor. Upstream open-source runtime libraries and audited components may be integrated at pinned revisions, subject to license and security review.
 
 ### A. Initialize a new repository
 
@@ -2734,7 +2734,10 @@ suite and `just benchmark-mac` for real VM measurements. The separate
 `just dev-mac` command starts the modeled API from Mode A. Use
 `just flash-mac-build` to verify the pinned image and sign the host,
 `just flash-mac` for hardware acceptance and `just flash-mac-run PATH ARG`
-for a local Wasm fixture. The local command uses one disposable host process
+for a local Wasm fixture. Use `just flash-mac-serve` with
+[explicit credentials](docs/compatibility/flash-apple.md#4-run-the-native-loopback-http-api)
+for loopback execution. Verify it with `just test-mac-http`.
+Each invocation uses one disposable host process
 per guest, in-memory state and a bounded input channel. It grants no service
 credentials, shared directories or network access to the guest. The Linux
 service in Mode B remains the target for broker and persistence work.
@@ -3292,8 +3295,11 @@ docs/adr/0012-secret-exposure-and-checkpoint-eligibility.md
 Use the [Mac guide](docs/compatibility/flash-apple.md) and
 [ADR 0013](docs/adr/0013-native-apple-development.md). The Linux service and
 the local command use the same guest source, bounded module ABI and pinned
-SDK. The local host has no API listener, broker grants or durable snapshot
-interface. It does not enable an additional production backend.
+SDK. The VM worker has no listener, broker grants or durable snapshot
+interface. A separate development listener authenticates each module
+request on loopback. There is no production backend.
+
+- [x] Exercise [native HTTP](docs/adr/0033-private-apple-http.md) on the M3. Verify ten calls in fresh VMs including three guest refusals. Keep lifecycle operations modeled.
 
 - [x] Build the ARM64 guest and a separate native host. Verify the original archives, guest and host locks, ELF entry point, data relocations and image digests. [Audit both target graphs](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081492).
 - [x] Exercise the portable API on macOS. Reproduce the guest in two paths, sign only the ARM64 developer executable, verify its sole entitlement and [require refusal without virtualization](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081727).
@@ -3495,7 +3501,7 @@ docs/adr/0018-transactional-outbox.md
 
 ## Milestone 7 — Regional Edge and Direct Data-Plane Routing
 
-**Complete for private same-host Linux development.** Packages 28 and 29
+**Verified for private Linux Flash v2 development.** Packages 28 and 29
 cover a replaceable edge for one enrolled Linux Flash v2 node. At
 `cd71fc9` the [KVM exercise](https://github.com/tanzil7890/orion/actions/runs/53063597764/job/164314221896)
 continued with PostgreSQL stopped and the controller gone. Ordered
@@ -3504,7 +3510,19 @@ counter. Both hibernate and stop revoked the old route. See
 [verification timings and counters](docs/benchmarks/edge-dispatch.md). The
 [trust decision](docs/adr/0019-short-lived-route-tokens.md) and
 [drain procedure](docs/operations/edge-drain.md) apply to local Unix
-channels. Public and cross-host serving remain disabled.
+channels.
+
+At `703225c`, the [isolated Linux job](https://github.com/tanzil7890/orion/actions/runs/53249984472/job/164904786278)
+recovered terminal output from encrypted node storage and reconnected
+through an edge on another Linux kernel. The client and forwarding
+channels used distinct mutual TLS identities. With PostgreSQL stopped,
+the node served the last two frames without a second execution and
+dispatched exactly two new guest reads. The worker stayed on its original
+node. Both kernels shared one disposable runner.
+
+- [x] Recover bounded [completed output](docs/adr/0034-terminal-stream-recovery.md) on the same boot and reject ambiguous restarts.
+- [x] Verify [private node forwarding](docs/adr/0035-private-routing-transport.md) and [private client ingress](docs/adr/0036-private-edge-ingress.md) for one enrolled principal.
+- [ ] Public production serving remains disabled until G5. Physical fleet failover, replicated replay and recovery after loss of trusted disk remain open.
 
 ### Goal
 
@@ -4447,6 +4465,8 @@ This sequence keeps every merge reviewable and avoids a massive initial branch.
 - [x] 27. **Node registration and activation reconciliation** — [private development adapter](docs/architecture/control-plane.md#signed-node-activation), [signed stop](tests/chaos/control-restart/stop.rs), [same-node recovery](tests/conformance/runtime/flash/recovery.py) and [durable HTTP model](docs/adr/0031-postgres-development-http.md).
 - [x] 28. **Regional edge and route tokens** — [offline verification, bounded directory and authenticated node connections](docs/architecture/data-plane-routing.md).
 - [x] 29. **Exec streaming and reconnect** — [flow control and replay](tests/chaos/stream-reconnect/reconnect.rs), [live drain and replacement](docs/development/implementation-status.md#milestone-7-handoff).
+  - [x] [Private TLS routing](tests/integration/edge-node/remote.rs) and [bounded terminal recovery](tests/chaos/stream-reconnect/durable.rs) under a live assignment.
+  - [x] [Apple developer HTTP](docs/compatibility/flash-apple.md#4-run-the-native-loopback-http-api) for trusted one-shot Wasm.
 - [ ] 30. **Image/template manifest and builder seed**.
 
 Continue with the PR 31–62 workbook in Section 37. Do not create one large “finish Orion” change.
@@ -4541,6 +4561,13 @@ Create these ADRs before implementation crosses the relevant boundary:
 | 0027 | Regional failure domains and node recovery |
 | 0028 | Multi-region authority and data residency |
 | 0029 | [Regional reservations and control authority](docs/adr/0029-regional-reservations.md) |
+| 0030 | [Managed Flash leases](docs/adr/0030-managed-flash-leases.md) |
+| 0031 | [PostgreSQL development HTTP](docs/adr/0031-postgres-development-http.md) |
+| 0032 | [Managed checkpoint handoff](docs/adr/0032-managed-checkpoint-handoff.md) |
+| 0033 | [Authenticated Apple development HTTP](docs/adr/0033-private-apple-http.md) |
+| 0034 | [Terminal stream recovery](docs/adr/0034-terminal-stream-recovery.md) |
+| 0035 | [Private routing transport](docs/adr/0035-private-routing-transport.md) |
+| 0036 | [Private edge ingress](docs/adr/0036-private-edge-ingress.md) |
 
 ---
 
@@ -5060,6 +5087,8 @@ not mark a production gate as passed.
 - [x] Milestone 6 exit checks for the [private PostgreSQL and KVM deployment](docs/development/implementation-status.md#milestone-6-handoff) at `d48f76d`. The HTTP API still models lifecycle operations.
 - [x] Milestone 7 package 28. [Scoped execution grants and offline routing](docs/adr/0019-short-lived-route-tokens.md). Run `just test-postgres` and `just benchmark-edge`.
 - [x] Milestone 7 package 29. [Ordered reconnect and edge replacement](docs/development/implementation-status.md#milestone-7-handoff) on a live managed VM. Run `just test-edge` and the disposable Linux workflow.
+- [x] Private routing follow-up. Verify two TLS hops, encrypted terminal replay and [native Mac HTTP](docs/development/implementation-status.md#private-routing-and-native-http). Run `just test-mac-http`, `just test-edge`, `just production-check` and both isolated Linux jobs.
+- [ ] Public production serving requires the G5 evidence in section 37.4, including independent review and operational signoff.
 - [ ] Next, Milestone 8 package 30. Immutable image and template manifests and an isolated builder seed. Keep arbitrary image admission disabled.
 - [ ] Main branch protection, production key management and distribution license decision.
 - [ ] General Linux execution, production database failover, portable recovery, production isolation and performance qualification.

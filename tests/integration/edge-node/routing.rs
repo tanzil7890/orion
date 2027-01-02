@@ -20,7 +20,7 @@ use std::{
         atomic::{AtomicU64, Ordering::Relaxed},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
@@ -376,6 +376,30 @@ fn only_one_lookup_is_in_flight_and_drain_wins_during_a_miss() -> Result<()> {
     });
     assert_eq!(gateway.metrics.snapshot().misses, 1);
     assert_eq!(worker.calls.load(Relaxed), 0);
+    Ok(())
+}
+
+#[test]
+fn a_slow_cold_lookup_cannot_dispatch_after_the_ingress_deadline() -> Result<()> {
+    let issuer = signer();
+    let (worker, wait, release) = Counter::pause_at(1);
+    let node = worker.node(&issuer)?;
+    let gateway = edge(&issuer, &node, Fault::None)?;
+    let grant = token(&issuer, &worker.route);
+    std::thread::scope(|scope| {
+        let task = scope.spawn(|| {
+            let until = Instant::now() + Duration::from_millis(250);
+            gateway.handle_until(SUBJECT, start(&grant, 64), until)
+        });
+        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+        std::thread::sleep(Duration::from_millis(251));
+        release.send(()).unwrap();
+        assert_eq!(task.join().unwrap(), Err(Code::DeadlineExceeded));
+    });
+    assert_eq!(gateway.metrics.snapshot().misses, 1);
+    assert_eq!(worker.calls.load(Relaxed), 0);
+    gateway.handle(SUBJECT, start(&grant, 64))?;
+    assert_eq!(worker.calls.load(Relaxed), 1);
     Ok(())
 }
 

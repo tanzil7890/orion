@@ -6,7 +6,7 @@ identities and sockets. Keep signed records, route tokens, reconnect
 credentials, stdin and guest output out of logs, command lines and files
 shared with other accounts.
 
-## Drain and reconnect
+## Drain and reconnect on the same host
 
 1. Confirm a healthy worker and enough time on the current grant. As the
    controller, request `stats` over the edge admin channel. Record edge
@@ -21,9 +21,9 @@ shared with other accounts.
    The edge immediately refuses new starts with `unavailable`. Existing
    streams may continue within the grace period and their original
    deadlines. Grace can be 0–10,000 ms. Further drains can only shorten it.
-4. Stop only the edge unit. Once stopped, the supervisor can remove its
-   stale client and admin sockets and start the replacement with the same
-   trusted node and public key. Leave the node, broker and VM running.
+4. Stop only the edge unit. Leave the node, broker and VM running.
+   The supervisor can now remove the edge's stale client and admin sockets
+   and start the replacement with the same trusted node and public key.
    Verify socket ownership, permissions and peer identity. An empty edge
    can fetch an unexpired signed record from the node.
 5. Use `client.session(cursor).resume()` with current authority for the
@@ -32,13 +32,47 @@ shared with other accounts.
    consumes half the identity before drain, resumes the remaining half
    on the replacement and checks the full identity and retained counter.
 
+## Recover terminal output
+
+Ordinary edge replacement preserves the node's stream table. To exercise
+[`dev-replay`](../adr/0034-terminal-stream-recovery.md), the fixture also
+asks the node to `reload` over its local management socket while the
+worker remains live. Finish or cancel pending input first. A busy registry
+returns `conflict`. A reload never extends the grant or replay window.
+
+On a journal or clock failure, stop admission. Preserve
+`/var/lib/orion-replay` and its separate key at
+`/run/orion-flash-config/replay.key`. Check storage integrity, same-boot
+clock continuity, key ownership and the exact live assignment. Never
+recreate the initialization marker, discard a suspect journal or use
+saved output to establish worker readiness.
+
+## Reconnect through the private TLS edge
+
+The [two-kernel exercise](../../tests/integration/edge-node/private_hosts.py)
+starts a second edge before issuing the grant. The client starts over
+Unix, consumes half the identity and resumes through
+[`PrivateClient`](../../sdk/python/README.md) after registry reload.
+The new edge fetches its record from the node. With PostgreSQL stopped,
+expect three exec frames at the node and only two guest calls. Resume
+replays the saved output. Identity and counter reads invoke the guest.
+
+Drain commands require access to the edge's local admin socket. The
+fixture stops the second edge after the client finishes. The TLS listener
+accepts execution frames only. For a failed handshake, verify the private
+link, clocks, server name, ALPN, trust root and exact peer pins on each
+hop. Never switch to plaintext. To rotate a test pair, drain and replace
+both endpoints with matching identities. When retiring the test network,
+stop issuance, withdraw credentials and close the listeners first.
+
 ## Revocation and failures
 
 Stop issuing for the old revision first. Send its signed revocation to
-the node and wait for acknowledgment, then push it to the edge and check
-the reply. A revoked binding returns `forbidden`. Never reinstate it by
-replaying an earlier positive update. A disconnected process may still
-admit work until the existing signed window closes, at most ten seconds
+the node and wait for acknowledgment, then push it to each reachable edge
+through its local admin channel. Check each reply. A revoked binding
+returns `forbidden`. Never replay an earlier positive update to restore
+access. A disconnected process may still admit work until the existing
+signed window closes, at most ten seconds
 from issue under the host clock assumptions. Neither drain nor revocation
 undoes work already dispatched.
 
@@ -54,11 +88,11 @@ Cancel or close can end a pending input stream. Interrupting a running
 managed call can retire its worker session. Inspect the exact assignment
 before continuing. Use drain for routine replacement.
 
-Run `just test-edge` for portable checks and `just test-postgres` for
-issuance checks. `just benchmark-edge` measures offline verification and
-hot gateway dispatch to a no-op backend. The
-[isolated Linux workflow](../../.github/workflows/orion-isolation.yml)
-owns the KVM, database outage and replacement exercise. Compare the
+Run `just test-edge` for portable replay, socket and loopback TLS checks
+and `just test-postgres` for issuance checks. `just benchmark-edge`
+measures offline verification and hot gateway dispatch to a no-op backend.
+The [isolated Linux workflow](../../.github/workflows/orion-isolation.yml)
+runs the KVM, database outage and replacement exercise. Compare the
 `pushed` and `replacement` snapshots in `ORION_EDGE_METRICS`. Expect
 zero misses before drain, one lookup on the replacement and connection
 reuse in both. Histogram counts use inclusive microsecond upper bounds.

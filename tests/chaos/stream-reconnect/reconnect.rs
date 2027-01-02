@@ -388,3 +388,7 @@ fn slow_sessions_have_a_fixed_cap_and_expired_replay_reports_loss() {
     assert!(table.sessions.is_empty());
     assert_eq!(table.seen.len(), MAX_SESSIONS);
 }
+
+#[cfg(all(feature = "dev-replay", unix))]
+#[path = "durable.rs"]
+mod durable;

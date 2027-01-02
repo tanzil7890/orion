@@ -7,6 +7,11 @@ use crate::{
 use orion_errors::{Code, Result};
 use std::collections::VecDeque;
 
+#[cfg_attr(
+    feature = "dev-replay",
+    derive(Clone, serde::Serialize, serde::Deserialize)
+)]
+#[cfg_attr(feature = "dev-replay", serde(deny_unknown_fields))]
 pub(crate) struct Replay {
     frames: VecDeque<ServerFrame>,
     acknowledged: u32,

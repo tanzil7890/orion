@@ -2,7 +2,7 @@ name: Orion isolated Linux qualification
 on:
   workflow_dispatch:
   push:
-    branches: [work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge]
+    branches: [work/orion-isolation-flash, work/orion-flash-m3, work/orion-m4-brokers, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge, work/orion-m7-private-routing]
 permissions:
   contents: read
 jobs:
@@ -101,12 +101,25 @@ jobs:
           cargo +1.95.0 test --frozen --release local::tests
       - name: Verify refusal, two stateful calls, rewind and teardown
         run: bash tests/conformance/runtime/flash/run.sh
+      - name: Prepare the disposable second Linux kernel for the private edge
+        if: runner.environment == 'github-hosted'
+        run: |
+          set -euo pipefail
+          sudo -n apt-get -o Acquire::Retries=3 update
+          sudo -n apt-get --no-remove --no-install-recommends -y install qemu-system-x86 seabios busybox-static cpio zstd
+          dpkg-query -W qemu-system-x86 seabios busybox-static cpio zstd
+          test -c /dev/net/tun || sudo -n modprobe tun
+          test -c /dev/net/tun
+          test -f "/boot/vmlinuz-$(uname -r)"
+          modprobe --show-depends virtio_net
+          modprobe --show-depends virtio_pci
+          modprobe --show-depends virtio_rng
       - name: Qualify authenticated Flash API on two isolated slots
         if: runner.environment == 'github-hosted'
         run: |
           cargo build --locked -p orion-control -p orion-broker --features dev-flash
           cargo build --locked -p orion-node --features dev-reconcile,dev-flash --example flash-lease
-          cargo build --locked -p orion-edge --features dev-edge
+          cargo build --locked -p orion-edge --features dev-remote --bin orion-edge
           cargo build --locked -p orion-node --features dev-reconcile,dev-flash --example flash-recovery-node
           cargo build --locked -p orion-control --features dev-reconcile --example flash-recovery-control
           sudo -n env ORION_DISPOSABLE=github-hosted /usr/bin/python3 -I -u tests/conformance/runtime/flash/api.py

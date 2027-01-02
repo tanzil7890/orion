@@ -14,7 +14,8 @@ mod linux {
     use orion_domain::{RequestId, Scope};
     use orion_edge::{
         Binding, Output, Verifier,
-        node::{Node as Routed, Worker},
+        node::{Node as Routed, Sessions, Worker},
+        remote,
     };
     use orion_errors::{Code, Result};
     use orion_node::{
@@ -27,7 +28,7 @@ mod linux {
     use std::{
         fs,
         os::unix::{
-            fs::PermissionsExt,
+            fs::{MetadataExt, PermissionsExt},
             net::{UnixListener, UnixStream},
         },
         path::Path,
@@ -93,6 +94,9 @@ mod linux {
                 let update = read_frame(&mut channel).map_err(|_| Code::InvalidArgument)?;
                 write_frame(channel, &routed.apply(update)).map_err(|_| Code::Unavailable)
             }
+            "reload" => {
+                write_frame(channel, &routed.reload_replay()).map_err(|_| Code::Unavailable)
+            }
             "stats" => {
                 write_frame(channel, &routed.metrics.snapshot()).map_err(|_| Code::Unavailable)
             }
@@ -129,6 +133,37 @@ mod linux {
         }
     }
 
+    fn replay() -> Result<Sessions> {
+        // The supervisor owns the config directory and authorizes exactly
+        // one initialization. Never recreate a missing or corrupt journal.
+        let config = Path::new("/run/orion-flash-config");
+        let key_path = config.join("replay.key");
+        let meta = fs::symlink_metadata(&key_path).map_err(|_| Code::Unavailable)?;
+        if !meta.is_file()
+            || meta.nlink() != 1
+            || meta.len() != 32
+            || meta.uid() != orion_protocol::flash::NODE_UID
+            || meta.mode() & 0o7777 != 0o400
+        {
+            return Err(Code::Forbidden);
+        }
+        let key = zeroize::Zeroizing::new(fs::read(key_path).map_err(|_| Code::Unavailable)?);
+        let key = key
+            .as_slice()
+            .try_into()
+            .map_err(|_| Code::InvalidArgument)?;
+        let root = Path::new("/var/lib/orion-replay");
+        if config
+            .join("replay.initialize")
+            .try_exists()
+            .map_err(|_| Code::Unavailable)?
+        {
+            Sessions::initialize(root, key)
+        } else {
+            Sessions::recover(root, key)
+        }
+    }
+
     pub fn run() -> Result<()> {
         let (scope, node, controller, key): (Scope, Node, [u8; 32], Vec<u8>) =
             serde_json::from_slice(&fs::read("/run/orion-flash-config/agent.json").unwrap())
@@ -153,12 +188,46 @@ mod linux {
             }
             thread::sleep(Duration::from_millis(25));
         }
-        let routed = Arc::new(Routed::new(
+        let routed = Arc::new(Routed::with_sessions(
             expected,
             Verifier::new(1, key_route)?,
             "local".into(),
             Guest(sessions.clone()),
+            replay()?,
         )?);
+        let cleanup = Arc::downgrade(&routed);
+        thread::Builder::new()
+            .name("orion-replay".into())
+            .spawn(move || {
+                loop {
+                    thread::sleep(Duration::from_secs(1));
+                    let Some(node) = cleanup.upgrade() else {
+                        return;
+                    };
+                    if node.sweep_replay().is_err() {
+                        eprintln!("Replay storage unavailable");
+                        return;
+                    }
+                }
+            })
+            .map_err(|_| Code::Unavailable)?;
+        let _network = match std::env::var_os("ORION_QUALIFY_ROUTE_LISTEN") {
+            Some(address) => {
+                let address = address
+                    .to_str()
+                    .ok_or(Code::InvalidArgument)?
+                    .parse()
+                    .map_err(|_| Code::InvalidArgument)?;
+                let identity =
+                    remote::Identity::load(Path::new("/run/orion-flash-config/tls/node"))
+                        .map_err(|_| Code::Forbidden)?;
+                Some(
+                    remote::serve_node(routed.clone(), address, identity)
+                        .map_err(|_| Code::Unavailable)?,
+                )
+            }
+            None => None,
+        };
         orion_edge::transport::serve_node(routed.clone()).map_err(|_| Code::Unavailable)?;
         let socket = "/run/orion-managed/node.sock";
         let listener = UnixListener::bind(socket).unwrap();

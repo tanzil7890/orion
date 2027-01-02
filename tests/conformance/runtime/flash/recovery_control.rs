@@ -224,6 +224,9 @@ mod controller {
 
     pub fn run(digest: [u8; 32], policy: [u8; 32]) -> Result<()> {
         let stage = env::args().nth(1).unwrap();
+        if stage == "reload" {
+            return read_frame::<Result<()>>(channel("reload")?).map_err(|_| Code::Unavailable)?;
+        }
         if stage == "drain" || stage == "stats" {
             let command = if stage == "drain" {
                 serde_json::json!({"type":"drain","grace_ms":3000})

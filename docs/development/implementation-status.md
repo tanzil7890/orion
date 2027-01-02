@@ -63,7 +63,9 @@ virtualization. Separate compiler-host pins account for different ARM64
 outputs. Both [Apple dependency graphs](https://github.com/tanzil7890/orion/actions/runs/52682614932/job/163040081492)
 and [Linux isolation and KVM](https://github.com/tanzil7890/orion/actions/runs/52682615004)
 are checked independently. The standalone Mac worker runs trusted fixtures
-and process-local snapshots. The Mac HTTP server remains a model. Linux
+and process-local snapshots. The lifecycle service stays modeled.
+[Native HTTP](../adr/0033-private-apple-http.md) invokes a fresh VM per
+trusted module. Linux
 retains the isolated service, authenticated execution and brokered recovery.
 
 ## Milestone 5 handoff
@@ -251,7 +253,7 @@ Keep the HTTP model separate from the managed VM path.
 
 ## Milestone 7 handoff
 
-**Milestone 7 is complete for private same-host Linux Flash v2 development.**
+**Milestone 7 is verified for private Linux Flash v2 development.**
 The starting point is
 [the Milestone 6 merge](https://github.com/tanzil7890/orion/commit/1d08d39eea576480640a1fa3923191d9b8b845cd).
 The [routing guide](../architecture/data-plane-routing.md) and
@@ -282,9 +284,51 @@ benchmarks remain separate.
   and all 21,000 lifecycle checks passed. The TypeScript preview is
   covered by the portable socket contract. The live KVM exercise uses Python.
 
-Production serving, remote transport, general-purpose shells and
-durable stream replay remain unqualified. Review the
-[drain runbook](../operations/edge-drain.md) before changing edge policy.
+### Private routing and native HTTP
+
+[PR #14](https://github.com/tanzil7890/orion/pull/14) extends
+[the same-host merge](https://github.com/tanzil7890/orion/commit/cca7d7ec1f27add72ab41cfbcdd36a71fdb83507).
+The following evidence covers [`703225c`](https://github.com/tanzil7890/orion/commit/703225c0e88a36c5e431963fd94f66ab38a97afa).
+
+- [x] On a physical Apple M3 running macOS 26.5.2 with virtualization
+  enabled, `just test-mac` verified signing, guest rewind, fresh identity,
+  100 warm calls returning 42 and a fresh VM returning −41.
+  `just test-mac-http` passed eight protocol tests and ten hardware calls
+  including guest rejection of malformed Wasm, an import and an infinite
+  loop. The [authenticated curl example](../compatibility/flash-apple.md#4-run-the-native-loopback-http-api)
+  returned 42. All [300 timed requests](../benchmarks/flash-apple.md#native-http-follow-up)
+  returned 42 as well. The lifecycle and PostgreSQL HTTP models remain separate.
+- [x] The [replay suite](../../tests/chaos/stream-reconnect/durable.rs)
+  covers process loss, uncertain dispatch, expiry, tamper, key mismatch,
+  file substitution and storage limits. Recover only completed frames
+  and delivery state on the same boot with a trusted local disk and key.
+  A failed write after an effect must block further replies.
+- [x] The [KVM exercise](https://github.com/tanzil7890/orion/actions/runs/53249984472/job/164904786278)
+  distinguished two boot IDs on one disposable runner. After a local
+  client consumed sequences 1 and 2 the node reloaded its encrypted
+  registry. A new private edge in a diskless Linux VM served sequences
+  3 and 4 over two independently pinned TLS 1.3 links. With PostgreSQL
+  offline the node accepted three requests and dispatched just two new
+  guest calls, confirming the same identity and counter. The live worker
+  remained on its node. The separate 21,000-cycle regression suite passed.
+- [x] `just production-check` checks the release build exclusions and
+  invokes the release binaries to verify refusal of development listeners.
+- [ ] Public production access requires G5, including production identity
+  and key custody, independent multi-node recovery and load tests,
+  restricted staging security assessment, incident drills and signoff.
+  Fleet failover, replicated replay, general-purpose shells and a native
+  Mac lifecycle service remain outside this qualification.
+
+A subsequent review found a timing gap after a slow lookup and a reload
+race while a cancelled worker callback remained active. The regression
+test reproduced an accepted reload after cancellation. At `0efbfa5`,
+`just test-edge` verified that both transports share a single lookup
+and forwarding budget, reload refuses active callbacks even after pruning,
+and a disconnect before the TLS greeting is classified as unavailable.
+
+Review the [drain runbook](../operations/edge-drain.md) before changing
+edge policy. Keep the [two TLS roles](../adr/0036-private-edge-ingress.md)
+separate and reconcile ambiguous calls without repeating a start.
 
 ### Next work package
 

@@ -2,7 +2,7 @@ name: Orion Apple Silicon
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge]
+    branches: [main, work/orion-m41-apple-silicon, work/orion-m5-snapshot-cas, work/orion-m6-postgres, work/orion-m7-edge, work/orion-m7-private-routing]
 permissions:
   contents: read
 jobs:
@@ -42,10 +42,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/conformance/runtime/flash/test_apple.py
+          python3 tests/conformance/runtime/flash/test_apple_http.py
           python3 -u tests/conformance/runtime/flash/apple.py ci
           if [[ "$(sysctl -n kern.hv_support)" = 1 ]]; then
             unset ORION_SOURCE_RECORD
             python3 tests/conformance/runtime/flash/test_apple_vm.py
+            python3 tests/conformance/runtime/flash/test_apple_http.py --live
             python3 -u tests/conformance/runtime/flash/apple.py benchmark 3
             echo 'Native Flash VM execution passed.' >> "$GITHUB_STEP_SUMMARY"
           else

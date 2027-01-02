@@ -1,11 +1,12 @@
 //! The private, same-host Linux profile pins both peer UIDs and paths.
 //! A client cannot choose a network address or send a directory message.
 pub mod exec;
+use crate::wire::{Hop, PRINCIPAL, Reply};
 use crate::{
     Batch, Binding, Request,
     metrics::Metrics,
     node::{Node, Worker},
-    proxy::Backend,
+    proxy::{Backend, CALL},
 };
 use orion_domain::NodeId;
 use orion_errors::{Code, Result};
@@ -14,7 +15,6 @@ use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with,
     sockopt::socket_peercred,
 };
-use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     os::unix::{
@@ -30,7 +30,6 @@ const SOCKET: &str = "/run/orion-route/node.sock";
 const EDGE: u32 = 60976;
 const NODE: u32 = orion_protocol::flash::NODE_UID;
 const CLIENT: u32 = 60977;
-const PRINCIPAL: &str = "uid-60977";
 const CONTROLLER: u32 = 60974;
 const CONNECTIONS: usize = 4;
 
@@ -59,18 +58,6 @@ fn accept(listener: &UnixListener, uid: u32, mut handle: impl FnMut(UnixStream) 
             Err(_) => thread::sleep(Duration::from_millis(50)),
         }
     }
-}
-
-#[derive(Serialize, Deserialize)]
-enum Hop {
-    Lookup(Binding),
-    Exec(Request),
-}
-
-#[derive(Serialize, Deserialize)]
-enum Reply {
-    Record(Result<String>),
-    Frames(Result<Batch>),
 }
 
 pub fn serve_node<W: Worker + Send + Sync + 'static>(node: Arc<Node<W>>) -> io::Result<()> {
@@ -119,7 +106,7 @@ impl Pool {
         stream.set_nonblocking(false)?;
         Ok(stream)
     }
-    fn call(&self, b: &Binding, request: Hop, metrics: &Metrics) -> Result<Reply> {
+    fn call(&self, b: &Binding, request: Hop, metrics: &Metrics, until: Instant) -> Result<Reply> {
         if self.node != b.lease.node {
             return Err(Code::StaleFence);
         }
@@ -140,9 +127,12 @@ impl Pool {
             metrics.connections.fetch_add(1, Ordering::Relaxed);
             s
         };
+        if Instant::now() >= until {
+            return Err(Code::DeadlineExceeded);
+        }
         let mut channel = Channel::new(
             stream.try_clone().map_err(|_| Code::Unavailable)?,
-            Instant::now() + Duration::from_millis(3500),
+            until.min(Instant::now() + CALL),
         );
         // On any uncertain write or reply discard this connection. Only a
         // caller-provided resume cursor may recover an interrupted call.
@@ -155,13 +145,25 @@ impl Pool {
 
 impl Backend for Pool {
     fn lookup(&self, b: &Binding, metrics: &Metrics) -> Result<String> {
-        match self.call(b, Hop::Lookup(b.clone()), metrics)? {
+        self.lookup_until(b, metrics, Instant::now() + CALL)
+    }
+    fn lookup_until(&self, b: &Binding, metrics: &Metrics, until: Instant) -> Result<String> {
+        match self.call(b, Hop::Lookup(b.clone()), metrics, until)? {
             Reply::Record(result) => result,
             _ => Err(Code::OutcomeUnknown),
         }
     }
     fn forward(&self, b: &Binding, request: Request, metrics: &Metrics) -> Result<Batch> {
-        match self.call(b, Hop::Exec(request), metrics)? {
+        self.forward_until(b, request, metrics, Instant::now() + CALL)
+    }
+    fn forward_until(
+        &self,
+        b: &Binding,
+        request: Request,
+        metrics: &Metrics,
+        until: Instant,
+    ) -> Result<Batch> {
+        match self.call(b, Hop::Exec(request), metrics, until)? {
             Reply::Frames(result) => result,
             _ => Err(Code::OutcomeUnknown),
         }

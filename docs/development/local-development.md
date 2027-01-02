@@ -107,7 +107,7 @@ explains quota errors, quarantine and safe recovery. Use
 build. The optional `just benchmark-snapshot-remote` needs curl and HTTPS
 access to the pinned public Orion fixture. See [methodology and timings](../benchmarks/snapshot-restore.md).
 [Brokered hibernate and resume](../security/capability-model.md#hibernate-resume-and-delete)
-require the qualified Linux host. The Mac API remains a lifecycle model.
+require the qualified Linux host. The Mac launcher has no persistent storage.
 
 ## Apple Silicon
 
@@ -123,6 +123,8 @@ The Linux network broker's libcurl and OpenSSL dependencies stay on Linux.
 | `just doctor-mac` | Check native tools and hardware availability without installing anything |
 | `just dev-mac` | Run the in-memory HTTP model on loopback until Ctrl+C |
 | `just test-contract` | Exercise short-lived authenticated model servers |
+| `just flash-mac-serve` | Serve trusted Wasm over [authenticated loopback HTTP](../compatibility/flash-apple.md#4-run-the-native-loopback-http-api) with a new VM per request |
+| `just test-mac-http` | Check HTTP admission, guest results, failure responses and shutdown on hardware |
 | `just flash-mac-build` | Validate the image and test, build and sign the host |
 | `just flash-mac` | Run two real VM lifetimes with in-memory rewind |
 | `just flash-mac-run target/double.wasm 21` | Run the guide's example in a fresh VM |
@@ -137,8 +139,13 @@ qualification runs separately in [CI](ci.md).
 
 ## Regional edge
 
-Use the workspace Rust toolchain, Python 3.11+ and Node 22.17+ with
-TypeScript stripping. The preview clients use standard libraries only.
+Use the workspace Rust toolchain, the OpenSSL CLI for ephemeral test
+certificates, Python 3.11+ with TLS 1.3 and ALPN, and Node 22.17+ with
+TypeScript stripping. Check with `openssl version` and
+`python3 -c 'import ssl; assert ssl.HAS_TLSv1_3 and ssl.HAS_ALPN'`.
+Older system Python builds may only run the unsupported-capability case.
+Use native Python as in the [Mac setup](../compatibility/flash-apple.md).
+The preview clients use standard libraries only.
 On a Mac with Homebrew and no compatible Node, run `brew install node@22`
 and add `export PATH="$(brew --prefix node@22)/bin:$PATH"` in this shell.
 From the repository root run
@@ -150,14 +157,17 @@ just benchmark-edge
 ```
 
 The first command exercises signatures, stream limits, interrupted calls
-and both preview clients over private test sockets. The second uses the
+and both preview clients over private test sockets. It also covers
+crash recovery, tamper rejection, separate TLS credentials and denial of
+untrusted ingress. The second uses the
 [local PostgreSQL setup](#postgresql-16) to test admission and withdrawal.
 The last command times release builds without a worker. No guest runs in
 these three checks.
 
 Real execution uses the [isolated Linux job](ci.md#work-branch-checks).
 Its supervisor starts a separate edge and private client, stops the
-database and replaces the edge during a response. It owns all disposable
+database and replaces the edge during a response. It exercises
+a second kernel, private routing and encrypted replay. It owns all disposable
 accounts, services and credentials. Do not run it on a workstation.
 Neither `just dev-mac` nor `just dev-postgres` exposes the private edge.
 For limits, denied requests or ambiguous outcomes see the

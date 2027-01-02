@@ -114,28 +114,110 @@ starts fresh. The launcher refuses symlinks, devices, pipes, out-of-range
 arguments and concurrent sessions in the same checkout. It clears the worker
 environment apart from the system search path and a temporary directory.
 
-## 4. Choose the right test target
+## 4. Run the native loopback HTTP API
+
+Run `just test-mac-http` for an end-to-end check with a temporary token,
+an ephemeral loopback port and automatic shutdown. It verifies ten new VM
+calls, including a malformed module, an unsupported import and an infinite
+loop. It also checks denied requests and the checkout lock. The portable
+command `python3 tests/conformance/runtime/flash/test_apple_http.py` runs
+the refusal tests only.
+
+For interactive use, create the `target/double.wasm` example above and
+use a trusted, local terminal. Keep shell tracing off. Generate a fresh
+credential in this shell and start the launcher in the background.
+
+```bash
+export ORION__ENVIRONMENT=development
+export ORION__CONTROL__PROJECT_ID=prj_018f7465-04d4-7000-8000-000000000001
+export ORION__CONTROL__TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+export ORION__CONTROL__LISTEN_ADDR=127.0.0.1:8081
+python3 -u tests/conformance/runtime/flash/apple.py serve &
+server=$!
+```
+
+Wait for the startup line `{"mode": "flash-apple", "listen": "127.0.0.1:8081"}`.
+If startup fails, do not send credentials. The server accepts only
+`127.0.0.1`. Port 8081 is the default and port 0 selects an ephemeral port.
+For a foreground server with the same settings use `just flash-mac-serve`.
+
+In the same shell as the background example, run the following. The
+authorization header arrives on curl's stdin so the secret stays out of
+the command line. Avoid verbose HTTP logging.
+
+```bash
+printf 'header = "Authorization: Bearer %s"\n' "$ORION__CONTROL__TOKEN" |
+  curl -q --noproxy '*' --http1.1 --config - --silent --show-error --fail \
+    -H 'Content-Type: application/wasm' -H 'Orion-Argument: 21' \
+    --data-binary @target/double.wasm \
+    "http://$ORION__CONTROL__LISTEN_ADDR/dev/v1/projects/$ORION__CONTROL__PROJECT_ID/flash/run"
+```
+
+Expect `{"mode": "flash-apple", "result": 42}`. Stop the background
+listener and clear the settings.
+
+```bash
+kill -TERM "$server"
+wait "$server"
+unset server ORION__CONTROL__TOKEN ORION__CONTROL__PROJECT_ID
+unset ORION__CONTROL__LISTEN_ADDR ORION__ENVIRONMENT
+```
+
+The listener holds the checkout lock, signs and verifies a private worker
+copy once, then verifies a real VM boot and guest behavior before it
+listens. It accepts a single development principal with a 32–128 character
+URL-safe token. Both `GET /health/ready` and the project-scoped POST require
+that credential. Readiness reports the successful startup check. Each
+accepted POST starts a fresh signed worker, passes raw Wasm on stdin and returns
+the signed 32-bit integer from the guest. No host path is accepted. The
+listener stores no request history, retry keys, guest files or snapshots
+between calls. The service credential is removed before invoking build tools.
+The worker receives only its minimal launcher environment.
+
+Use HTTP/1.1 with the exact numeric Host and port, one request per
+connection, a fixed Content-Length, `application/wasm` and a canonical
+decimal i32 `Orion-Argument`. The 8–2,048 byte module and guest limits
+above apply. The server handles one request at a time with a five-second
+read budget, an 8 KiB header limit and the 30-second worker deadline.
+Duplicate headers, browser origins, forwarding headers, arbitrary routes
+and transfer encodings are rejected. SIGTERM and Ctrl+C stop the listener
+after the active request drains. A lost response can hide a completed call.
+
+| Response | Meaning |
+| --- | --- |
+| 400, 408, 413, 415 or 431 | Invalid request, read deadline, oversized input, wrong media type or oversized headers |
+| 401 or 404 | Missing or invalid token, or unknown route or project |
+| 422 | Guest refused the module, including fuel exhaustion |
+| 503 or 504 | Worker failed or timed out |
+
+This is a private developer transport for trusted fixtures. Keep it off
+proxies, tunnels and public interfaces. It offers no lifecycle or broker
+operations. `just dev-mac` continues to serve the separate lifecycle model.
+Neither service falls back to the other.
+
+## 5. Choose the right test target
 
 | Task | Where to run it |
 | --- | --- |
 | API model, domain logic, state machine and HTTP contracts | Mac or Linux |
-| Real native Flash guest, in-memory rewind, local module and warm timings | Physical Apple Silicon Mac with virtualization available |
+| Real native Flash guest, in-memory rewind, local module, loopback HTTP and warm timings | Physical Apple Silicon Mac with virtualization available |
 | ARM64 cross-build, target dependency policy and image checks | Linux CI |
 | Native compilation, signing, repeat build and hardware refusal | Hosted ARM Mac CI when virtualization is unavailable |
 | KVM, cgroup v2, AppArmor, namespaces, protected sockets, authenticated API, brokers and persistent recovery | [Isolated Linux qualification](flash-function.md) |
 
-The Mac command stays separate from the HTTP service and its authenticated
-Linux worker. It cannot import or export snapshots. No shared worker, public
-listener, privileged daemon, persistent key or release feature is installed.
+The Mac launcher and its opt-in HTTP listener stay separate from the
+authenticated Linux worker. Neither Mac path can exchange snapshots. No
+shared worker, public listener, privileged daemon, persistent key or
+release feature is installed.
 
 Run `just test-mac` on a physical Mac. This includes `just check`,
-`just production-check`, the two-lifetime verifier and the public module
-tests. Run `just security` with network access and `just release-check`
-from a clean checkout. On a Mac without virtualization use the portable
+`just production-check`, the two-lifetime verifier, the local module
+tests and the physical HTTP check. Run `just security` with network access
+and `just release-check` from a clean checkout. On a Mac without virtualization use the portable
 checks and `just flash-mac-build`. For an HTTP model only, see
 [`just dev-mac`](../development/local-development.md).
 
-## 5. Measure repeat execution
+## 6. Measure repeat execution
 
 Run `just benchmark-mac` for 300 sequential VM lifetimes or
 `just benchmark-mac 1000` to reproduce the [M3 report](../benchmarks/flash-apple.md).

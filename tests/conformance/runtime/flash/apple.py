@@ -8,6 +8,7 @@ import platform
 import plistlib
 import re
 import resource
+import shutil
 import stat
 import subprocess as sp
 import sys
@@ -41,7 +42,7 @@ def check_entitlements(raw):
             "Unexpected entitlements on Flash host")
 
 
-def build_host(image):
+def build_host(image, *, private=None):
     work = APPLE_OUT / "host"
     verify_lock(work)
     start = perf_counter()
@@ -51,6 +52,11 @@ def build_host(image):
     print(f"Host tests and build {(perf_counter()-start)*1000:.1f} ms")
     start = perf_counter()
     host = work / "target" / MAC / "release/orion-flash-host"
+    if private is not None:
+        # A long-running listener must keep the exact verified executable
+        # even if the checkout or Cargo output changes during its lifetime.
+        host = Path(shutil.copyfile(host, private / host.name))
+        host.chmod(0o700)
     plist = ADAPTER / "apple/entitlements.plist"
     check_entitlements(plist.read_bytes())
     sp.run([SIGN, "--force", "--sign", "-", "--timestamp=none", "--entitlements",
@@ -86,10 +92,12 @@ def worker_context():
         yield tmp, {"PATH": "/usr/bin:/bin", "TMPDIR": tmp}
 
 
-def launch(host, *, arg=None, data=b"", denied=False):
+def launch(host, *, arg=None, data=b"", denied=False, http_request=False):
     argv = ["verify"] if arg is None else ["run", str(arg)]
     with worker_context() as (tmp, env):
-        result = sp.run([str(host), *argv], cwd=tmp, env=env,
+        # During HTTP drain, Ctrl+C should reach only the listener. The
+        # launcher still enforces the same hard worker timeout and reaping.
+        result = sp.run([str(host), *argv], cwd=tmp, env=env, start_new_session=http_request,
                         input=data, capture_output=True, timeout=30)
     if denied:
         require(result.returncode == 3 and result.stdout == b"" and result.stderr == DENIAL,
@@ -97,7 +105,11 @@ def launch(host, *, arg=None, data=b"", denied=False):
         print("PASS signed host refused missing hardware. VM execution remains unverified.")
         return
     if result.returncode != 0:
-        sys.stderr.buffer.write(result.stderr[:512])
+        if (http_request and arg is not None and result.returncode == 1 and not result.stdout
+                and result.stderr == b"Flash refused module rejected\n"):
+            return None
+        if not http_request:
+            sys.stderr.buffer.write(result.stderr[:512])
         raise SystemExit(f"Flash host failed with exit {result.returncode}")
     if arg is not None:
         require(re.fullmatch(rb"-?(?:0|[1-9][0-9]{0,9})\n", result.stdout)
@@ -112,20 +124,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, help="Use existing verified crate cache offline")
     modes = parser.add_subparsers(dest="mode", required=True)
-    for name in ("resolve", "guest", "build", "verify", "ci"):
+    for name in ("resolve", "guest", "build", "verify", "ci", "serve"):
         modes.add_parser(name)
     modes.add_parser("benchmark").add_argument("samples", type=int, nargs="?", default=300)
     run = modes.add_parser("run")
     run.add_argument("module", type=Path)
     run.add_argument("arg", type=int)
     args = parser.parse_args()
+    if args.mode == "serve":
+        from apple_http import Settings
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        args.service = Settings.load()
     if args.mode == "benchmark":
         require(1 <= args.samples <= 1000, "Use 1 to 1000 VM samples")
     available = False
     data = b""
     if args.mode not in ("guest", "resolve"):
         available = native()
-        if args.mode in ("verify", "run", "benchmark"):
+        if args.mode in ("verify", "run", "benchmark", "serve"):
             require(available, "No hardware virtualization. Local Flash execution refused.")
         if args.mode == "run":
             require(-(2**31) <= args.arg < 2**31, "Argument must fit i32")
@@ -156,6 +172,15 @@ def execute(args, available, data):
     image = build_guest()
     print(f"Guest build and validation {(perf_counter()-start)*1000:.1f} ms")
     if args.mode == "guest":
+        return
+    if args.mode == "serve":
+        from apple_http import serve
+        require(available, "No hardware virtualization. Local Flash execution refused.")
+        with tempfile.TemporaryDirectory(prefix="orion-flash-http-") as tmp:
+            host = build_host(image, private=Path(tmp))
+            # Require hardware boot and the full bounded ABI before binding.
+            print(launch(host).decode("ascii"), end="")
+            serve(args.service, lambda arg, data: launch(host, arg=arg, data=data, http_request=True))
         return
     host = build_host(image)
     if args.mode == "build":

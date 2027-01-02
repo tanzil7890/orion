@@ -8,7 +8,7 @@ use crate::{
 };
 use orion_domain::{NodeId, RequestId};
 use orion_errors::{Code, Result};
-use orion_exec::stream::Sessions;
+pub use orion_exec::stream::Sessions;
 use sha2::{Digest, Sha256};
 use std::{sync::Mutex, time::Instant};
 
@@ -39,16 +39,38 @@ pub struct Node<W> {
 
 impl<W: Worker> Node<W> {
     pub fn new(node: NodeId, keys: Verifier, region: String, worker: W) -> Result<Self> {
+        Self::with_sessions(node, keys, region, worker, Sessions::default())
+    }
+
+    /// Replay state never substitutes for admission. Even after recovery
+    /// require an independently authenticated, live worker on every frame.
+    pub fn with_sessions(
+        node: NodeId,
+        keys: Verifier,
+        region: String,
+        worker: W,
+        sessions: Sessions,
+    ) -> Result<Self> {
         Ok(Self {
             node,
             cache: Mutex::new(Directory::new(keys.clone(), region.clone(), 1024)?),
             region,
             keys,
-            sessions: Sessions::default(),
+            sessions,
             worker,
             metrics: Metrics::default(),
         })
     }
+    #[cfg(feature = "dev-replay")]
+    pub fn reload_replay(&self) -> Result<()> {
+        self.sessions.reload()
+    }
+
+    #[cfg(feature = "dev-replay")]
+    pub fn sweep_replay(&self) -> Result<()> {
+        self.sessions.sweep()
+    }
+
     pub fn apply(&self, signed: String) -> Result<()> {
         let now = now_ms()?;
         let update = self.keys.update(&signed, now)?;

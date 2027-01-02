@@ -1,10 +1,11 @@
-"""Cross-client Unix framing tests. The Linux KVM workflow verifies real execution."""
+"""Cross-client Unix framing and private TLS tests. The Linux KVM workflow verifies real execution."""
 import concurrent.futures
 import json
 import os
 from pathlib import Path
 import secrets
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sdk/python"))
-from orion_edge import Client, EdgeError
+from orion_edge import Client, EdgeError, PrivateClient
+from remote_certs import generate_ingress
 
 
 def read(sock, size):
@@ -150,6 +152,81 @@ class Preview(unittest.TestCase):
         script_file = Path(__file__).with_name("preview_test.mts")
         subprocess.run(["node", "--experimental-strip-types", script_file, path],
                        input=token.encode(), check=True, timeout=15)
+
+    def test_private_client_endpoints(self):
+        for address, port in [("localhost", 443), ("0.0.0.0", 443), ("8.8.8.8", 443),
+                              ("::1", 443), ("169.254.169.254", 443), ("10.0.0.1", 0)]:
+            with self.assertRaisesRegex(EdgeError, "^invalid_argument$"):
+                PrivateClient(address, port, "aa", identity="/")
+
+    def test_private_client_trust_before_request(self):
+        with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as tmp, socket.socket() as listener:
+            root = Path(tmp)
+            folder, server = root / "client", root / "ingress"
+            token = secrets.token_hex(32)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(4)
+
+            def connect():
+                return PrivateClient(*listener.getsockname(), token, identity=folder)
+
+            if not (ssl.HAS_TLSv1_3 and ssl.HAS_ALPN):
+                with self.assertRaisesRegex(EdgeError, "^unsupported_capability$"):
+                    connect()
+                return
+            generate_ingress(root)
+            (folder / "key.pem").chmod(0o640)
+            with self.assertRaisesRegex(EdgeError, "^forbidden$"):
+                connect()
+            (folder / "key.pem").chmod(0o600)
+            client = connect()
+            (folder / "peer.der").write_bytes((folder / "cert.der").read_bytes())
+            wrong_pin = connect()
+            (server / "cert.pem").write_text(ssl.DER_cert_to_PEM_cert((server / "cert.der").read_bytes()))
+            subprocess.run(["openssl", "pkey", "-inform", "DER", "-in", server / "key.der",
+                            "-out", server / "key.pem"], check=True, umask=0o077, timeout=5)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.minimum_version = ssl.TLSVersion.TLSv1_3
+            tls.load_cert_chain(server / "cert.pem", server / "key.pem")
+            tls.load_verify_locations(cadata=(server / "ca.der").read_bytes())
+            tls.verify_mode = ssl.CERT_REQUIRED
+
+            def probe():
+                for mode in ("pin", "alpn", "ready", "disconnect", "valid"):
+                    tls.set_alpn_protocols(["orion.route.v1" if mode == "alpn" else "orion.exec.v1"])
+                    incoming, _ = listener.accept()
+                    with incoming:
+                        incoming.settimeout(3)
+                        with tls.wrap_socket(incoming, server_side=True) as stream:
+                            self.assertEqual(stream.getpeercert(True), (folder / "cert.der").read_bytes())
+                            if mode == "disconnect":
+                                stream.sendall(b"orion.exec")
+                                continue
+                            if mode != "valid":
+                                if mode == "ready":
+                                    stream.sendall(b"orion.exec.v1 bogus")
+                                self.assertFalse(stream.recv(1))
+                                continue
+                            stream.sendall(b"orion.exec.v1 ready")
+                            data = json.loads(read(stream, int.from_bytes(read(stream, 4), "big")))
+                            self.assertEqual(data["token"], token)
+                            self.assertEqual(data["frame"]["event"]["component"], "read")
+                            raw = json.dumps(dict(error="unavailable", retry_after_ms=100)).encode()
+                            stream.sendall(len(raw).to_bytes(4, "big") + raw)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                job = pool.submit(probe)
+                for untrusted in (wrong_pin, client, client):
+                    with self.assertRaisesRegex(EdgeError, "^forbidden$"):
+                        untrusted.execute("read")
+                with self.assertRaisesRegex(EdgeError, "^unavailable$") as closed:
+                    client.execute("read")
+                self.assertIsNone(closed.exception.retry_after_ms)
+                with self.assertRaisesRegex(EdgeError, "^unavailable$") as err:
+                    client.execute("read")
+                self.assertEqual(err.exception.retry_after_ms, 100)
+                job.result(timeout=5)
 
     def test_both_clients(self):
         for exercise in (self.exercise_python, self.exercise_typescript):
