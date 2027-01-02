@@ -3,6 +3,7 @@ resolver = "3"
 default-members = ["services/orion-control", "services/orion-node"]
 members = [
     "crates/orion-image",
+    "services/orion-builder",
     "crates/orion-store",
     "crates/orion-placement",
     "crates/orion-eventing",
@@ -32,6 +33,7 @@ members = [
     "services/orion-control",
     "tools/xtask",
     "tools/snapshot-inspector",
+    "tools/image-inspector",
 ]
 
 [workspace.package]

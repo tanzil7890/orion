@@ -114,7 +114,7 @@ pub fn fixture(scope: Scope, name: &str, sequence: u64) -> ([u8; 32], Vec<u8>) {
     let seed = Digest::of(b"Orion catalog contract fixture only");
     let issuer = signature::Ed25519KeyPair::from_seed_unchecked(seed.as_bytes()).unwrap();
     let evidence = Evidence {
-        sbom: Digest::of(b"inventory"),
+        sbom: sbom_pin().unwrap(),
         provenance: Digest::of(b"build"),
         vulnerabilities: Digest::of(b"audit"),
         compatibility: Digest::of(b"compatibility"),

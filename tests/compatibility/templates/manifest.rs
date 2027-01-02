@@ -82,6 +82,7 @@ fn policy_holds_even_for_credentials_with_a_valid_signature() {
         |m| m.snapshot = Descriptor::of(&[1; 80], MediaType::Memory).unwrap(),
         |m| m.image.guest_lock = Digest::of(b"wrong lock"),
         |m| m.image.component = Descriptor::of(b"replaced", MediaType::Component).unwrap(),
+        |m| m.evidence.sbom = Digest::of(b"unapproved graph"),
         |m| m.evidence.compatibility = m.evidence.sbom,
         |m| m.evidence.vulnerabilities = Digest::of(&[]),
         |m| m.version += 1,

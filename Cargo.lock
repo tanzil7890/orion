@@ -468,6 +468,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-inspector"
+version = "0.1.0-dev"
+dependencies = [
+ "hex",
+ "orion-artifacts",
+ "orion-domain",
+ "orion-image",
+ "rustix",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -687,6 +700,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-builder"
+version = "0.1.0-dev"
+dependencies = [
+ "hex",
+ "orion-artifacts",
+ "orion-domain",
+ "orion-errors",
+ "orion-image",
+ "ring",
+ "rustix",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "orion-cas"
 version = "0.1.0-dev"
 dependencies = [
@@ -853,9 +881,12 @@ name = "orion-node"
 version = "0.1.0-dev"
 dependencies = [
  "hex",
+ "orion-artifacts",
+ "orion-cas",
  "orion-domain",
  "orion-edge",
  "orion-errors",
+ "orion-image",
  "orion-placement",
  "orion-policy",
  "orion-protocol",

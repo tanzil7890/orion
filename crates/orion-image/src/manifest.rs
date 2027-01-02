@@ -11,7 +11,18 @@ pub const MAX_GUEST: u64 = 1536 * 1024;
 pub const MAX_WARM: u64 = 48 * 1024 * 1024;
 
 fn pin(name: &str) -> Result<Digest> {
-    let mut lines = LOCKS.lines().filter_map(|line| {
+    pinned(LOCKS, name)
+}
+
+pub(crate) fn sbom_pin() -> Result<Digest> {
+    pinned(
+        include_str!("../../../third_party/checksums/flash-sbom.sha256"),
+        "sbom.json",
+    )
+}
+
+fn pinned(checksums: &str, name: &str) -> Result<Digest> {
+    let mut lines = checksums.lines().filter_map(|line| {
         let (digest, path) = line.split_once("  ")?;
         (name == path).then_some(digest)
     });
@@ -156,6 +167,7 @@ impl Manifest {
         if self.version != 1
             || self.profile != Profile::development()?
             || self.image != Image::pinned(self.image.component.size())?
+            || self.evidence.sbom != sbom_pin()?
             || self.snapshot.media_type() != MediaType::WarmTemplate
             || self.snapshot.size() > MAX_WARM
             || hashes.iter().enumerate().any(|(i, d)| {

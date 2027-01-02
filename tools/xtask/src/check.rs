@@ -5,6 +5,14 @@ pub fn all() -> Result<(), String> {
     run("python3", &["tools/ci/plan_check.py"])?;
     run("python3", &["tools/benchmark/test_flash.py"])?;
     run("python3", &["tools/test_mac.py"])?;
+    run(
+        "python3",
+        &["-I", "tests/integration/image-build/test_hermetic.py"],
+    )?;
+    run(
+        "python3",
+        &["-I", "tests/integration/image-build/test_reports.py"],
+    )?;
     run("python3", &["tools/test_postgres.py"])?;
     run(
         "python3",

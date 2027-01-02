@@ -1,0 +1,20 @@
+[package]
+name = "image-inspector"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+orion-artifacts.workspace = true
+orion-domain.workspace = true
+orion-image.workspace = true
+hex.workspace = true
+serde_json.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+orion-image = { workspace = true, features = ["test-fixtures"] }
+tempfile.workspace = true

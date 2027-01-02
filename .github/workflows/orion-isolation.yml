@@ -110,6 +110,15 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/conformance/runtime/flash/run.sh --warm | tee target/flash/warm.log
+      - name: Verify isolated image ingestion and independently sign the approved bundle
+        run: |
+          set -euo pipefail
+          python3 -I tests/integration/image-build/reports.py
+          cargo build --locked -p orion-builder --features dev-builder --bin orion-builder
+          cargo build --locked -p orion-builder --features dev-publish --bin orion-publish
+          cargo build --locked -p image-inspector
+          cargo build --locked -p orion-node --features dev-template --example admit-template
+          bash deploy/images/builder/qualify.sh
       - name: Prepare the disposable second Linux kernel for the private edge
         if: runner.environment == 'github-hosted'
         run: |

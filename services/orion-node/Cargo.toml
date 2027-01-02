@@ -9,12 +9,16 @@ workspace = true
 
 [features]
 default = []
+dev-template = ["dep:orion-image","dep:orion-cas","dep:orion-artifacts","dep:orion-domain","dep:orion-errors"]
 dev-reconcile = ["rustix/event", "dep:serde", "dep:orion-runtime-api", "dep:orion-domain", "dep:orion-errors",
                  "dep:orion-protocol", "orion-protocol/activation", "dep:orion-placement"]
 dev-flash = ["dev-fake","dep:orion-runtime-api","dep:orion-policy"]
 dev-fake = ["dep:serde", "dep:orion-domain", "dep:orion-errors", "dep:orion-protocol"]
 
 [dependencies]
+orion-image = { workspace = true, optional = true }
+orion-cas = { workspace = true, optional = true }
+orion-artifacts = { workspace = true, optional = true }
 serde_json.workspace = true
 serde = { workspace = true, optional = true }
 
@@ -45,3 +49,8 @@ required-features = ["dev-flash", "dev-reconcile"]
 name = "flash-recovery-node"
 path = "../../tests/conformance/runtime/flash/recovery_node.rs"
 required-features = ["dev-flash", "dev-reconcile"]
+
+[[example]]
+name = "admit-template"
+path = "../../tests/integration/image-build/node.rs"
+required-features = ["dev-template"]

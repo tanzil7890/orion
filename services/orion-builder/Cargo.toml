@@ -1,0 +1,31 @@
+[package]
+name = "orion-builder"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+dev-builder = ["orion-image/dev-builder"]
+dev-publish = ["orion-image/dev-issuer", "dep:ring", "dep:hex"]
+
+[dependencies]
+orion-artifacts.workspace = true
+orion-domain.workspace = true
+orion-errors.workspace = true
+orion-image.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+ring = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "orion-publish"
+path = "src/publish.rs"
+required-features = ["dev-publish"]
